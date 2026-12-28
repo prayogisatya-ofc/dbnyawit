@@ -44,14 +44,32 @@ type connector struct {
 	live *sync.Map // driver.Conn → *watchedConn
 }
 
+// attempt is one Connect call.
+type attempt struct {
+	ctx  context.Context
+	conn *watchedConn
+	stop func() bool
+}
+
 func (c connector) Connect(ctx context.Context) (driver.Conn, error) {
-	var slot *watchedConn
-	dc, err := c.Connector.Connect(context.WithValue(ctx, slotKey{}, &slot))
-	if err == nil && slot != nil {
-		c.live.Store(dc, slot)
-		go func() { <-slot.dead; c.live.Delete(dc) }()
+	at := &attempt{ctx: ctx, stop: func() bool { return true }}
+	dc, err := c.Connector.Connect(context.WithValue(ctx, slotKey{}, at))
+	inTime := at.stop()
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, err
 	}
-	return dc, err
+	if !inTime { // the deadline closed the socket just as the login finished
+		_ = dc.Close()
+		return nil, ctx.Err()
+	}
+	if w := at.conn; w != nil {
+		c.live.Store(dc, w)
+		go func() { <-w.dead; c.live.Delete(dc) }()
+	}
+	return dc, nil
 }
 
 func watchDialer(dial dialer) dialer {
@@ -61,8 +79,11 @@ func watchDialer(dial dialer) dialer {
 			return nil, err
 		}
 		w := &watchedConn{Conn: c, dead: make(chan struct{})}
-		if slot, ok := ctx.Value(slotKey{}).(**watchedConn); ok {
-			*slot = w
+		if at, ok := ctx.Value(slotKey{}).(*attempt); ok {
+			at.conn = w
+			// The driver ignores the context during TLS and login. Closing the
+			// socket is the only way to end those reads in time.
+			at.stop = context.AfterFunc(at.ctx, func() { _ = w.Close() })
 		}
 		return w, nil
 	}
