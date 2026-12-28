@@ -541,7 +541,7 @@ func TestExportCSV(t *testing.T) {
 			}
 		}
 		path := filepath.Join(t.TempDir(), "out.csv")
-		if _, err := x.Table(c, path, all, "seed", transfer.Options{Header: true, Null: `\N`}); err != nil {
+		if _, err := x.Table(c, path, all, "seed", transfer.Options{Header: true, Null: `\N`}, nil); err != nil {
 			t.Fatal(err)
 		}
 		s := <-done

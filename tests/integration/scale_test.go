@@ -55,7 +55,7 @@ func TestExportMillionRows(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "events.csv")
 		start := time.Now()
-		if _, err := x.Table(c, path, all, "events", transfer.Options{Header: true}); err != nil {
+		if _, err := x.Table(c, path, all, "events", transfer.Options{Header: true}, nil); err != nil {
 			t.Fatal(err)
 		}
 		var s transfer.Status
@@ -92,7 +92,7 @@ func TestExportMillionRows(t *testing.T) {
 		}
 		// A cancelled export leaves nothing behind.
 		path = filepath.Join(dir, "cancelled.csv")
-		st2, err := x.Table(c, path, all, "events", transfer.Options{})
+		st2, err := x.Table(c, path, all, "events", transfer.Options{}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

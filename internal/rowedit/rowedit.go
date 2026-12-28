@@ -287,8 +287,8 @@ func token(c *connection.Conn, r Request) string {
 	return hex.EncodeToString(h[:16])
 }
 
-// transactional reports whether the table's storage engine can roll back.
-func transactional(ctx context.Context, c *connection.Conn, ref domain.ObjectRef) (bool, string) {
+// Transactional reports whether the table's storage engine can roll back.
+func Transactional(ctx context.Context, c *connection.Conn, ref domain.ObjectRef) (bool, string) {
 	if c.Profile.Engine.Dialect() == domain.DialectTSQL {
 		return true, ""
 	}
@@ -308,7 +308,7 @@ func Review(ctx context.Context, c *connection.Conn, st *domain.Structure, r Req
 	for _, s := range ss {
 		p.SQL = append(p.SQL, s.show)
 	}
-	if ok, engine := transactional(ctx, c, st.Ref); !ok {
+	if ok, engine := Transactional(ctx, c, st.Ref); !ok {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("The storage engine %s cannot roll back. If one change fails, the changes before it stay.", engine))
 	}
 	return p, nil
@@ -324,7 +324,7 @@ func Apply(ctx context.Context, c *connection.Conn, st *domain.Structure, r Requ
 	if tok != token(c, r) {
 		return 0, domain.NewError(domain.CodeConfirm, "The changes differ from the reviewed ones; review them again")
 	}
-	atomic, engine := transactional(ctx, c, st.Ref)
+	atomic, engine := Transactional(ctx, c, st.Ref)
 	limit := time.Duration(c.Profile.QueryTimeout) * time.Second
 	if limit == 0 {
 		limit = 2 * time.Minute

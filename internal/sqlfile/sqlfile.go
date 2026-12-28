@@ -7,15 +7,19 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
 	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
 
 	"dbnyawit/internal/domain"
 )
@@ -117,6 +121,85 @@ func Open(path, enc string) (*File, error) {
 	f.MixedEOL = (crlf > 0 && crlf < lf) || cr > 0
 	f.Text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	return f, nil
+}
+
+// Reader streams a text file as UTF-8 and counts the raw bytes read. Invalid
+// text is an error, never replaced.
+type Reader struct {
+	io.Reader
+	f    *os.File
+	n    atomic.Int64
+	Size int64
+	Mod  time.Time
+	Enc  string
+}
+
+func (r *Reader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err != nil && err != io.EOF {
+		e := domain.NewError(domain.CodeUnsupported, "The file is not valid %s", r.Enc)
+		e.Hint = "Choose another encoding."
+		return n, e
+	}
+	return n, err
+}
+func (r *Reader) Consumed() int64 { return r.n.Load() }
+func (r *Reader) Close() error    { return r.f.Close() }
+
+type counter struct {
+	f io.Reader
+	n *atomic.Int64
+}
+
+func (c counter) Read(p []byte) (int, error) {
+	n, err := c.f.Read(p)
+	c.n.Add(int64(n))
+	return n, err
+}
+
+// Stream opens a file of any size. enc is detected when empty.
+func Stream(path, enc string) (*Reader, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fileErr(err, "open")
+	}
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, domain.NewError(domain.CodeValidation, "This is not a regular file")
+	}
+	r := &Reader{f: f, Size: st.Size(), Mod: st.ModTime(), Enc: enc}
+	head := make([]byte, 3)
+	n, _ := io.ReadFull(f, head)
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		_ = f.Close()
+		return nil, fileErr(err, "read")
+	}
+	head = head[:n]
+	if enc == "" {
+		switch {
+		case bytes.HasPrefix(head, []byte{0xFF, 0xFE}):
+			r.Enc = "utf-16le"
+		case bytes.HasPrefix(head, []byte{0xFE, 0xFF}):
+			r.Enc = "utf-16be"
+		default:
+			r.Enc = "utf-8"
+		}
+	}
+	in := counter{f, &r.n}
+	switch e := encodings[r.Enc]; {
+	case r.Enc == "utf-8" || r.Enc == "utf-8-bom":
+		if bytes.HasPrefix(head, []byte{0xEF, 0xBB, 0xBF}) {
+			_, _ = io.ReadFull(in, head)
+		}
+		r.Reader = transform.NewReader(in, encoding.UTF8Validator)
+	case e != nil:
+		r.Reader = e.NewDecoder().Reader(in)
+	default:
+		_ = f.Close()
+		return nil, domain.NewError(domain.CodeValidation, "Unknown encoding %q", enc)
+	}
+	return r, nil
 }
 
 // Changed reports whether the file differs from version.

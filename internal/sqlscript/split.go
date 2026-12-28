@@ -30,13 +30,35 @@ func scriptErr(line int, hint, f string, a ...any) error {
 // Split splits a script. It fails, instead of guessing, when a boundary is
 // ambiguous: nothing from an ambiguous script may be executed.
 func Split(src string, d domain.Dialect) ([]Unit, error) {
-	if d == domain.DialectTSQL {
-		return splitTSQL(src)
+	b, err := split(src, d, position{line: 1, clean: true, delim: ";"}, true)
+	if err != nil {
+		return nil, err
 	}
-	return splitMySQL(src)
+	return b.units, nil
+}
+
+// position is where splitting resumes in a longer text.
+type position struct {
+	line  int
+	clean bool // only whitespace so far on this line
+	delim string
+}
+
+// split stops before the first incomplete unit unless final is set.
+func split(src string, d domain.Dialect, at position, final bool) (*builder, error) {
+	l := newLexer(src, d)
+	l.line, l.lineClean = at.line, at.clean
+	b := &builder{src: src, final: final, at: at}
+	if d == domain.DialectTSQL {
+		return b, splitTSQL(l, b)
+	}
+	return b, splitMySQL(l, b)
 }
 
 type builder struct {
+	final      bool
+	consumed   int // everything before this offset is dealt with
+	at         position
 	src        string
 	units      []Unit
 	start, end int
@@ -58,6 +80,11 @@ func (b *builder) flush(repeat int) {
 	b.any = false
 }
 
+// mark records that the text up to the lexer's position is complete.
+func (b *builder) mark(l *lexer, delim string) {
+	b.consumed, b.at = l.pos, position{l.line, l.lineClean, delim}
+}
+
 // lineEnd returns the offset of the newline (or end of input) at or after pos.
 func lineEnd(src string, pos int) int {
 	if i := strings.IndexByte(src[pos:], '\n'); i >= 0 {
@@ -71,15 +98,18 @@ func badToken(t token) error {
 		"Unterminated %s starting at line %d", t.what, t.line)
 }
 
-func splitTSQL(src string) ([]Unit, error) {
-	l, b := newLexer(src, domain.DialectTSQL), &builder{src: src}
+func splitTSQL(l *lexer, b *builder) error {
+	src := l.src
 	for {
 		t, ok := l.next()
 		if !ok {
 			break
 		}
 		if t.kind == tBad {
-			return nil, badToken(t)
+			if !b.final {
+				return nil
+			}
+			return badToken(t)
 		}
 		if t.kind == tComment {
 			continue
@@ -95,27 +125,29 @@ func splitTSQL(src string) ([]Unit, error) {
 			if rest != "" {
 				n, err := strconv.Atoi(rest)
 				if err != nil {
-					return nil, scriptErr(t.line, "Put GO alone on its line, optionally followed by a count.",
+					return scriptErr(t.line, "Put GO alone on its line, optionally followed by a count.",
 						"Ambiguous GO at line %d", t.line)
 				}
 				if n < 1 || n > MaxRepeat {
-					return nil, scriptErr(t.line, "", "GO count at line %d must be between 1 and %d", t.line, MaxRepeat)
+					return scriptErr(t.line, "", "GO count at line %d must be between 1 and %d", t.line, MaxRepeat)
 				}
 				count = n
 			}
 			b.flush(count)
 			l.advance(end)
+			b.mark(l, "")
 			continue
 		}
 		b.add(t)
 	}
-	b.flush(1)
-	return b.units, nil
+	if b.final {
+		b.flush(1)
+	}
+	return nil
 }
 
-func splitMySQL(src string) ([]Unit, error) {
-	l, b := newLexer(src, domain.DialectMySQL), &builder{src: src}
-	delim := ";"
+func splitMySQL(l *lexer, b *builder) error {
+	src, delim := l.src, b.at.delim
 	var words []string // leading words of the current statement
 	inBody := false
 	reset := func() { words, inBody = nil, false }
@@ -142,20 +174,25 @@ func splitMySQL(src string) ([]Unit, error) {
 					l.line = t.line
 					l.advance(t.start + len(delim))
 					l.lineClean = false
+					b.mark(l, delim)
 					continue
 				}
 			} else if t.is(src, ';') {
 				if inBody {
-					return nil, scriptErr(b.line, "Wrap the routine with DELIMITER, for example: DELIMITER $$ … END$$ DELIMITER ;",
+					return scriptErr(b.line, "Wrap the routine with DELIMITER, for example: DELIMITER $$ … END$$ DELIMITER ;",
 						"The routine starting at line %d contains ';' inside its body, so its end is ambiguous", b.line)
 				}
 				b.flush(1)
 				reset()
+				b.mark(l, delim)
 				continue
 			}
 		}
 		if t.kind == tBad {
-			return nil, badToken(t)
+			if !b.final {
+				return nil
+			}
+			return badToken(t)
 		}
 		if t.kind == tComment {
 			continue
@@ -164,10 +201,11 @@ func splitMySQL(src string) ([]Unit, error) {
 			end := lineEnd(src, t.end)
 			f := strings.Fields(src[t.end:end])
 			if len(f) == 0 || strings.ContainsAny(f[0], "\\'\"`") {
-				return nil, scriptErr(t.line, "", "DELIMITER at line %d needs a delimiter such as $$", t.line)
+				return scriptErr(t.line, "", "DELIMITER at line %d needs a delimiter such as $$", t.line)
 			}
 			delim = f[0]
 			l.advance(end)
+			b.mark(l, delim)
 			continue
 		}
 		b.add(t)
@@ -180,8 +218,10 @@ func splitMySQL(src string) ([]Unit, error) {
 			}
 		}
 	}
-	b.flush(1)
-	return b.units, nil
+	if b.final {
+		b.flush(1)
+	}
+	return nil
 }
 
 // isRoutine reports CREATE … PROCEDURE/FUNCTION/TRIGGER/EVENT.

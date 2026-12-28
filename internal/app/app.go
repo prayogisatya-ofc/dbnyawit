@@ -22,6 +22,7 @@ import (
 	"dbnyawit/internal/metadata"
 	"dbnyawit/internal/rowedit"
 	"dbnyawit/internal/sqlfile"
+	"dbnyawit/internal/sqlscript"
 	"dbnyawit/internal/tabledata"
 	"dbnyawit/internal/transfer"
 	"dbnyawit/internal/workspace"
@@ -101,7 +102,13 @@ func New(dir string, host Host, secrets Secrets) (*App, error) {
 	a.exec.Emit = func(s execution.Snapshot) { host.Emit("job", s) }
 	a.exec.OnDDL = func(id string) { a.meta.Invalidate(id); host.Emit("metadata", id) }
 	a.exec.OnHistory = a.history
-	a.xfer.Emit = func(s transfer.Status) { host.Emit("transfer", s) }
+	a.xfer.Emit = func(s transfer.Status) {
+		host.Emit("transfer", s)
+		if s.Kind == "script" && s.State != "running" {
+			a.meta.Invalidate(s.ProfileID)
+			host.Emit("metadata", s.ProfileID)
+		}
+	}
 	if rs, err := store.Recent(); err == nil {
 		for _, r := range rs {
 			a.approved[r.Path] = true
@@ -499,13 +506,14 @@ func safeName(s string) string {
 	return s
 }
 
-func (a *App) csvPath(name string) (string, error) {
-	p, err := a.host.SaveFile("Export to CSV", safeName(name)+".csv", "*.csv", "CSV files")
+func (a *App) exportPath(name string, o transfer.Options) (string, error) {
+	ext, label := o.Extension()
+	p, err := a.host.SaveFile("Export", safeName(name)+"."+ext, "*."+ext, label)
 	if err != nil || p == "" {
 		return "", err
 	}
 	if filepath.Ext(p) == "" {
-		p += ".csv"
+		p += "." + ext
 	}
 	return p, nil
 }
@@ -520,7 +528,7 @@ func (a *App) ExportResult(r ExportResult) (*transfer.Status, error) {
 	if err != nil {
 		return nil, domain.AsError(err)
 	}
-	path, err := a.csvPath(r.Name)
+	path, err := a.exportPath(r.Name, r.CSV)
 	if err != nil || path == "" {
 		return nil, plain(err)
 	}
@@ -538,15 +546,102 @@ func (a *App) ExportTable(profileID string, r tabledata.Request, o transfer.Opti
 	if err != nil {
 		return nil, domain.AsError(err)
 	}
-	path, err := a.csvPath(r.Ref.Name)
+	var g *transfer.Target
+	if o.Format == "sql" && r.Ref.Kind == domain.ObjTable {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if g, err = transfer.NewTarget(ctx, c, st); err != nil {
+			return nil, domain.AsError(err)
+		}
+	}
+	path, err := a.exportPath(r.Ref.Name, o)
 	if err != nil || path == "" {
 		return nil, plain(err)
 	}
-	s, err := a.xfer.Table(c, path, q, r.Ref.String(), o)
+	s, err := a.xfer.Table(c, path, q, r.Ref.String(), o, g)
 	return wrap(&s, err)
 }
 
 func (a *App) CancelTransfer(id string) { a.xfer.Cancel(id) }
+
+// ---- import and SQL files ----
+
+func (a *App) pick(title, pattern, label string) (string, error) {
+	p, err := a.host.OpenFile(title, pattern, label)
+	if err == nil && p != "" {
+		a.mu.Lock()
+		a.approved[p] = true
+		a.mu.Unlock()
+	}
+	return wrap(p, err)
+}
+
+func (a *App) PickDataFile() (string, error) {
+	return a.pick("Import data", "*.csv;*.tsv;*.txt;*.json;*.ndjson;*.jsonl;*.xlsx", "Data files")
+}
+
+func (a *App) PreviewImport(path string, s transfer.Source) (p transfer.ImportPreview, err error) {
+	if err := a.allowed(path); err != nil {
+		return p, err
+	}
+	return wrap(transfer.Preview(path, s))
+}
+
+func (a *App) ImportData(profileID string, ref domain.ObjectRef, path string, im transfer.Import) (transfer.Status, error) {
+	if err := a.allowed(path); err != nil {
+		return transfer.Status{}, err
+	}
+	c, st, err := a.table(profileID, ref)
+	if err != nil {
+		return transfer.Status{}, err
+	}
+	return wrap(a.xfer.Import(c, st, path, im))
+}
+
+type FileHead struct {
+	Name     string `json:"name"`
+	Size     int64  `json:"size"`
+	Encoding string `json:"encoding"`
+	Text     string `json:"text"` // the beginning of the file
+}
+
+// PreviewSQLFile shows the start of a file of any size.
+func (a *App) PreviewSQLFile(path, encoding string) (h FileHead, err error) {
+	if err := a.allowed(path); err != nil {
+		return h, err
+	}
+	f, err := sqlfile.Stream(path, encoding)
+	if err != nil {
+		return h, domain.AsError(err)
+	}
+	defer f.Close()
+	h = FileHead{Name: filepath.Base(path), Size: f.Size, Encoding: f.Enc}
+	h.Text, err = sqlscript.Head(f, 64<<10)
+	return wrap(h, err)
+}
+
+// ScanScript checks a SQL file without running it.
+func (a *App) ScanScript(profileID string, x transfer.Script) (transfer.Status, error) {
+	if err := a.allowed(x.Path); err != nil {
+		return transfer.Status{}, err
+	}
+	c, err := a.mgr.Get(profileID)
+	if err != nil {
+		return transfer.Status{}, domain.AsError(err)
+	}
+	return wrap(a.xfer.ScanScript(c, x))
+}
+
+func (a *App) RunScript(profileID string, x transfer.Script, token string) (transfer.Status, error) {
+	if err := a.allowed(x.Path); err != nil {
+		return transfer.Status{}, err
+	}
+	c, err := a.mgr.Get(profileID)
+	if err != nil {
+		return transfer.Status{}, domain.AsError(err)
+	}
+	return wrap(a.xfer.RunScript(c, x, token))
+}
 
 // ---- files ----
 
@@ -576,13 +671,7 @@ func (a *App) allowed(path string) error {
 // PickSQLFile returns "" when the dialog was cancelled. The path is approved
 // for OpenSQLFile, also when a first attempt needs an encoding.
 func (a *App) PickSQLFile() (string, error) {
-	p, err := a.host.OpenFile("Open SQL file", sqlPattern, sqlLabel)
-	if err == nil && p != "" {
-		a.mu.Lock()
-		a.approved[p] = true
-		a.mu.Unlock()
-	}
-	return wrap(p, err)
+	return a.pick("Open SQL file", sqlPattern, sqlLabel)
 }
 
 func (a *App) OpenSQLFile(path, encoding string) (*sqlfile.File, error) {
