@@ -1,8 +1,9 @@
-import { ChevronLeft, ChevronRight, Filter as FilterIcon, Plus, RefreshCw, Square, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, type Column, type Filter, type FilterOp, type Structure } from '../../bindings/api'
+import { ChevronLeft, ChevronRight, Filter as FilterIcon, MoreHorizontal, Plus, RefreshCw, Square, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { api, type Column, type DesignKind, type Filter, type FilterOp, type Structure } from '../../bindings/api'
 import { browse, cancelTable, copy, countRows, newSql, unlockWrites } from '../../app/actions'
-import { connected, errorText, isBusy, isFinal, patchTab, useApp, type TableTab } from '../../stores/app'
+import { connected, errorText, isBusy, isFinal, patchTab, set, useApp, type Design, type TableTab } from '../../stores/app'
+import { showMenu, type MenuEntry } from '../../components/Menu'
 import { ask, CANCEL, showError, toast } from '../../stores/ui'
 import { ExportDialog } from '../results/ExportDialog'
 import { Grid, type GridEdit } from '../results/Grid'
@@ -151,26 +152,37 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
   )
 }
 
-function Table({ head, rows, label }: { head: string[]; rows: (string | null)[][]; label: string }) {
+function Table({ head, rows, label }: { head: string[]; rows: ReactNode[][]; label: string }) {
   if (!rows.length) return <p className="text-muted">None</p>
   return (
     <table className="border-collapse select-text" aria-label={label}>
-      <thead><tr>{head.map((h) => <th key={h} className="text-left font-semibold px-2.5 py-1 border border-line bg-bg whitespace-nowrap">{h}</th>)}</tr></thead>
+      <thead><tr>{head.map((h) => <th key={h} aria-label={h || 'Actions'} className="text-left font-semibold px-2.5 py-1 border border-line bg-bg whitespace-nowrap">{h}</th>)}</tr></thead>
       <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, k) => <td key={k} className="px-2.5 py-1 border border-line align-top font-mono text-xs">{c}</td>)}</tr>)}</tbody>
     </table>
   )
 }
 
-function StructureView({ s }: { s: Structure }) {
+function StructureView({ s, profileId }: { s: Structure; profileId: string }) {
   const key = new Set(s.indexes.find((i) => i.primary)?.columns)
+  const table = s.ref.kind === 'table'
+  const open = (kind: DesignKind, x: Partial<Design> = {}) => set({ designing: { profileId, ref: s.ref, kind, columns: s.columns, ...x } })
+  const menu = (items: MenuEntry[]) => (e: MouseEvent) => { const b = e.currentTarget.getBoundingClientRect(); showMenu(b.left, b.bottom + 2, items) }
+  const columnMenu = (c: Column) => menu([
+    { label: 'Change type, NULL or default…', disabled: c.computed, why: 'Generated columns are changed with SQL', run: () => open('change-column', { column: c }) },
+    { label: 'Rename column…', run: () => open('rename-column', { name: c.name }) }, null, { label: 'Drop column…', danger: true, run: () => open('drop-column', { name: c.name }) }])
+  const more = (label: string, on: (e: MouseEvent) => void) => <button className="tool h-5 px-1" aria-label={label} onClick={on}><MoreHorizontal size={14} /></button>
+  const title = (t: string, ...adds: [string, DesignKind][]) => (
+    <div className="flex items-center gap-2 mb-2"><h3 className="font-semibold">{t}</h3>{table && adds.map(([l, k]) => <button key={k} className="tool" onClick={() => open(k)}><Plus size={14} />{l}</button>)}</div>
+  )
   return (
     <div className="flex-1 overflow-auto p-4 flex flex-col gap-5">
-      <section><h3 className="font-semibold mb-2">Columns</h3>
-        <Table label="Columns" head={['#', 'Name', 'Type', 'NULL', 'Default', 'Key', 'Extra', 'Comment']} rows={s.columns.map((c) => [String(c.ordinal), c.name, c.type, c.nullable ? 'yes' : 'no', c.default, key.has(c.name) ? 'PRIMARY' : '', [c.identity && 'auto number', c.computed && 'generated'].filter(Boolean).join(', '), c.comment])} /></section>
-      <section><h3 className="font-semibold mb-2">Keys and indexes</h3>
-        <Table label="Indexes" head={['Name', 'Kind', 'Columns', 'Included', 'Type']} rows={s.indexes.map((i) => [i.name, i.primary ? 'primary key' : i.unique ? 'unique' : 'index', i.columns.join(', ') + (i.partial ? ' (partial)' : ''), i.included.join(', '), i.type.toLowerCase()])} /></section>
-      <section><h3 className="font-semibold mb-2">Foreign keys</h3>
-        <Table label="Foreign keys" head={['Name', 'Columns', 'References', 'On update', 'On delete']} rows={s.foreignKeys.map((f) => [f.name, f.columns.join(', '), `${f.refSchema}.${f.refTable} (${f.refColumns.join(', ')})`, f.onUpdate, f.onDelete])} /></section>
+      <section>{title('Columns', ['Add column', 'add-column'])}
+        <Table label="Columns" head={['#', 'Name', 'Type', 'NULL', 'Default', 'Key', 'Extra', 'Comment', '']} rows={s.columns.map((c) => [String(c.ordinal), c.name, c.type, c.nullable ? 'yes' : 'no', c.default, key.has(c.name) ? 'PRIMARY' : '', [c.identity && 'auto number', c.computed && 'generated'].filter(Boolean).join(', '), c.comment, table && more(`Change ${c.name}`, columnMenu(c))])} /></section>
+      <section>{key.size ? title('Keys and indexes', ['Add index', 'add-index']) : title('Keys and indexes', ['Add index', 'add-index'], ['Add primary key', 'add-primary-key'])}
+        <Table label="Indexes" head={['Name', 'Kind', 'Columns', 'Included', 'Type', '']} rows={s.indexes.map((i) => [i.name, i.primary ? 'primary key' : i.unique ? 'unique' : 'index', i.columns.join(', ') + (i.partial ? ' (partial)' : ''), i.included.join(', '), i.type.toLowerCase(), table && more(`Change ${i.name}`, menu([{ label: i.primary ? 'Drop primary key…' : 'Drop index…', danger: true, run: () => open('drop-index', { name: i.name }) }]))])} /></section>
+      <section>{title('Foreign keys and checks', ['Add foreign key', 'add-foreign-key'], ['Add check', 'add-check'])}
+        <Table label="Foreign keys" head={['Name', 'Columns', 'References', 'On update', 'On delete', '']} rows={s.foreignKeys.map((f) => [f.name, f.columns.join(', '), `${f.refSchema}.${f.refTable} (${f.refColumns.join(', ')})`, f.onUpdate, f.onDelete, table && more(`Change ${f.name}`, menu([{ label: 'Drop foreign key…', danger: true, run: () => open('drop-foreign-key', { name: f.name }) }]))])} />
+        <p className="text-muted mt-2">Check constraints are listed in the DDL tab.</p></section>
     </div>
   )
 }
@@ -220,7 +232,7 @@ export function TableTabView({ tab, active }: { tab: TableTab; active: boolean }
       {!live ? <div className="p-4"><p className="mb-3 text-muted">This connection is closed.</p><button className="btn" onClick={() => browse(id)}>Connect and reload</button></div>
         : view === 'data' ? null
         : view === 'ddl' ? (active && <Ddl tab={tab} />)
-        : s ? <StructureView s={s} /> : <p className={`p-4 whitespace-pre-line ${error ? 'text-danger select-text' : 'text-muted'}`}>{error || 'Loading…'}</p>}
+        : s ? <StructureView s={s} profileId={profileId} /> : <p className={`p-4 whitespace-pre-line ${error ? 'text-danger select-text' : 'text-muted'}`}>{error || 'Loading…'}</p>}
     </div>
   )
 }

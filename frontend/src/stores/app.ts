@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AppError, BrowseRequest, ConnState, Job, ObjectRef, Profile, RecentFile, SessionInfo, Settings, SqlFile, Transfer } from '../bindings/api'
+import type { AppError, BrowseRequest, Column, ConnState, DesignKind, Job, ObjectRef, Profile, RecentFile, SessionInfo, Settings, SqlFile, Transfer } from '../bindings/api'
 
 export interface SqlTab {
   id: string; type: 'sql'; title: string; profileId: string; database: string
@@ -13,11 +13,15 @@ export interface TableTab {
 }
 export type Tab = SqlTab | TableTab
 
+/** One table designer operation; name is the column, index or key it is about. */
+export interface Design { profileId: string; ref: ObjectRef; kind: DesignKind; name?: string; column?: Column; columns?: Column[] }
+
 export interface AppState {
   ready: boolean; version: string; os: string; canSavePassword: boolean
   settings: Settings; profiles: Profile[]; conns: Record<string, ConnState>; recent: RecentFile[]
   tabs: Tab[]; active: string; transfers: Transfer[]
   editing: Partial<Profile> | null // connection dialog
+  designing: Design | null
   metadataVersion: Record<string, number>
 }
 
@@ -28,7 +32,7 @@ export const defaults: Settings = {
 
 export const useApp = create<AppState>(() => ({
   ready: false, version: '', os: '', canSavePassword: false, settings: defaults, profiles: [], conns: {}, recent: [],
-  tabs: [], active: '', transfers: [], editing: null, metadataVersion: {},
+  tabs: [], active: '', transfers: [], editing: null, designing: null, metadataVersion: {},
 }))
 
 export const get = useApp.getState

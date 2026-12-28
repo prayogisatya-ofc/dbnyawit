@@ -48,6 +48,12 @@ func (a *Adapter) Objects(ctx context.Context, db *sql.DB, database, _ string, k
 
 func (a *Adapter) Structure(ctx context.Context, db *sql.DB, ref domain.ObjectRef) (*domain.Structure, error) {
 	st := &domain.Structure{Ref: ref, Columns: []domain.Column{}, Indexes: []domain.Index{}, ForeignKeys: []domain.ForeignKey{}}
+	var version string
+	if err := db.QueryRowContext(ctx, "SELECT VERSION()").Scan(&version); err != nil {
+		return nil, err
+	}
+	// MariaDB lists defaults as SQL, MySQL as bare text.
+	quoted := strings.Contains(strings.ToLower(version), "mariadb")
 	rows, err := db.QueryContext(ctx, `SELECT COLUMN_NAME, ORDINAL_POSITION, COLUMN_TYPE, DATA_TYPE,
 		IFNULL(CHARACTER_MAXIMUM_LENGTH,0), IFNULL(NUMERIC_PRECISION,0), IFNULL(NUMERIC_SCALE,0), IS_NULLABLE = 'YES',
 		COLUMN_DEFAULT, EXTRA, IFNULL(COLUMN_COMMENT,'')
@@ -70,7 +76,13 @@ func (a *Adapter) Structure(ctx context.Context, db *sql.DB, ref domain.ObjectRe
 		c.Identity = strings.Contains(extra, "auto_increment")
 		c.Computed = strings.Contains(extra, "virtual") || strings.Contains(extra, "stored") || strings.Contains(extra, "persistent")
 		if def.Valid {
-			c.Default = &def.String
+			d := def.String
+			if !quoted {
+				d = defaultExpression(c, d, extra)
+			}
+			if !strings.EqualFold(d, "NULL") {
+				c.Default = &d
+			}
 		}
 		st.Columns = append(st.Columns, c)
 	}
@@ -84,6 +96,21 @@ func (a *Adapter) Structure(ctx context.Context, db *sql.DB, ref domain.ObjectRe
 		return nil, err
 	}
 	return st, a.foreignKeys(ctx, db, st)
+}
+
+// defaultExpression turns the bare default MySQL reports into SQL.
+func defaultExpression(c domain.Column, d, extra string) string {
+	up := strings.ToUpper(d)
+	switch {
+	case strings.HasPrefix(up, "CURRENT_TIMESTAMP"):
+		return d
+	case strings.Contains(extra, "default_generated"):
+		return "(" + d + ")"
+	case c.Kind == domain.KindInteger, c.Kind == domain.KindDecimal, c.Kind == domain.KindFloat, c.Kind == domain.KindBool,
+		c.BaseType == "bit", strings.HasPrefix(d, "0x") && c.Kind == domain.KindBinary:
+		return d
+	}
+	return "'" + strings.ReplaceAll(strings.ReplaceAll(d, `\`, `\\`), "'", "''") + "'"
 }
 
 func (a *Adapter) indexes(ctx context.Context, db *sql.DB, st *domain.Structure) error {

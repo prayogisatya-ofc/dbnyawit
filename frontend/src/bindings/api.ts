@@ -60,6 +60,13 @@ export type FilterOp = 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge' | 'contains' | 'b
 export interface Filter { column: string; op: FilterOp; value: string; value2: string }
 export interface Sort { column: string; desc: boolean }
 export interface BrowseRequest { ref: ObjectRef; filters: Filter[]; sorts: Sort[]; page: number; size: number }
+export interface DesignColumn { name: string; type: string; nullable: boolean; default: string; auto: boolean; key: boolean }
+export type DesignKind = 'create-table' | 'rename-table' | 'drop-table' | 'truncate-table' | 'add-column' | 'change-column' | 'rename-column' | 'drop-column' | 'add-index' | 'drop-index'
+  | 'add-primary-key' | 'add-foreign-key' | 'drop-foreign-key' | 'add-check' | 'create-database' | 'drop-database' | 'create-schema' | 'drop-schema'
+export interface DesignOp {
+  kind: DesignKind; name: string; newName: string; columns: DesignColumn[]; keys: string[]; unique: boolean
+  refSchema: string; refTable: string; refColumns: string[]; onDelete: string; onUpdate: string; expression: string
+}
 export interface EditValue { column: string; text: string | null }
 export interface Change { kind: 'insert' | 'update' | 'delete'; original: EditValue[]; set: EditValue[] }
 export interface EditRequest { ref: ObjectRef; changes: Change[] }
@@ -144,6 +151,7 @@ export const api = {
   browseTable: (tab: string, profileId: string, r: BrowseRequest) =>
     call<{ job: Job; unstable: boolean; sql: string }>('BrowseTable', tab, profileId, r),
   countRows: (tab: string, profileId: string, r: BrowseRequest) => call<Job>('CountRows', tab, profileId, r),
+  generateDdl: (profileId: string, ref: ObjectRef, op: DesignOp) => call<string[]>('GenerateDDL', profileId, ref, op),
   reviewChanges: (profileId: string, r: EditRequest) => call<EditPreview>('ReviewChanges', profileId, r),
   applyChanges: (profileId: string, r: EditRequest, token: string) => call<number>('ApplyChanges', profileId, r, token),
   exportResult: (r: { jobId: string; result: number; rows: number[] | null; name: string; csv: CsvOptions }) =>

@@ -357,6 +357,13 @@ export async function run(id: string, whole: boolean) {
   }
 }
 
+/** Opens the text in a new tab and runs all of it, with the usual checks. */
+export async function runInNewTab(profileId: string, database: string, text: string, title: string) {
+  const id = newSql({ profileId, database, text, title })
+  for (let i = 0; i < 100 && !editorOf(id); i++) await new Promise((r) => setTimeout(r, 20))
+  await run(id, true)
+}
+
 export const format = guard(async (id: string) => {
   const t = get().tabs.find((x) => x.id === id), view = editorOf(id)
   if (!t || t.type !== 'sql' || !view) return

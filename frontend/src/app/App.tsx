@@ -4,6 +4,7 @@ import { api, on, type ConnState, type Job, type Transfer } from '../bindings/ap
 import { DialogHost, Toasts } from '../components/Overlay'
 import { MenuHost, showMenu, type MenuEntry } from '../components/Menu'
 import { Splitter } from '../components/Splitter'
+import { DesignDialog } from '../features/table-designer/DesignDialog'
 import { ConnectionDialog } from '../features/connections/ConnectionDialog'
 import { Explorer } from '../features/explorer/Explorer'
 import { bytes, rowsText } from '../features/results/cells'
@@ -174,6 +175,7 @@ export function App() {
   const tabs = useApp((s) => s.tabs)
   const active = useApp((s) => s.active)
   const editing = useApp((s) => s.editing)
+  const designing = useApp((s) => s.designing)
   useTheme()
   useEffect(() => { start().catch((e) => setFailed(e.message)) }, [])
   useEffect(() => {
@@ -204,6 +206,7 @@ export function App() {
         </main>
       </div>
       <StatusBar />
+      {designing && <DesignDialog d={designing} />}
       {editing && <ConnectionDialog key={editing.id ?? 'new'} initial={editing} />}
       <Panels /><MenuHost /><DialogHost /><Toasts />
     </div>

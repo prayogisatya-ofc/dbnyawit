@@ -26,7 +26,7 @@ type Column struct {
 type Op struct {
 	// Kind: create-table, rename-table, drop-table, truncate-table, add-column,
 	// change-column, rename-column, drop-column, add-index, drop-index,
-	// add-foreign-key, drop-foreign-key, add-check, create-database,
+	// add-primary-key, add-foreign-key, drop-foreign-key, add-check, create-database,
 	// drop-database, create-schema, drop-schema
 	Kind       string   `json:"kind"`
 	Name       string   `json:"name"`
@@ -241,6 +241,13 @@ func (g gen) common(op Op) ([]string, bool, error) {
 			u = "UNIQUE "
 		}
 		return one("CREATE "+u+"INDEX "+n+" ON "+g.t+" ("+cols+")", err)
+	case "add-primary-key":
+		n, err := g.q(op.Name)
+		if err != nil {
+			return one("", err)
+		}
+		cols, err := g.list(op.Keys)
+		return one("ALTER TABLE "+g.t+" ADD CONSTRAINT "+n+" PRIMARY KEY ("+cols+")", err)
 	case "add-check":
 		n, err := g.q(op.Name)
 		if err == nil && strings.TrimSpace(op.Expression) == "" {
