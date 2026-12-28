@@ -1,4 +1,4 @@
-import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { MariaSQL, MSSQL, MySQL, StandardSQL, sql } from '@codemirror/lang-sql'
 import { bracketMatching, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
@@ -9,7 +9,8 @@ import { tags } from '@lezer/highlight'
 import { useEffect, useRef } from 'react'
 import type { Engine } from '../../bindings/api'
 import { forgetEditor, isClean, registerEditor } from '../../app/editors'
-import { patchTab, useApp } from '../../stores/app'
+import { connected, get, patchTab, useApp } from '../../stores/app'
+import { completer } from './complete'
 
 const colors = HighlightStyle.define([
   { tag: [tags.keyword, tags.operatorKeyword], color: 'var(--syn-kw)', fontWeight: '600' },
@@ -18,7 +19,17 @@ const colors = HighlightStyle.define([
   { tag: [tags.lineComment, tags.blockComment], color: 'var(--syn-com)', fontStyle: 'italic' },
   { tag: [tags.typeName, tags.standard(tags.name)], color: 'var(--syn-type)' },
 ])
-const dialect = (e?: Engine) => sql({ dialect: e === 'mysql' ? MySQL : e === 'mariadb' ? MariaSQL : e === 'sqlserver' ? MSSQL : StandardSQL })
+const flavour = (e?: Engine) => (e === 'mysql' ? MySQL : e === 'mariadb' ? MariaSQL : e === 'sqlserver' ? MSSQL : StandardSQL)
+/** The language with completion from the tab's own connection and database. */
+const dialect = (id: string, e?: Engine) => {
+  const lang = sql({ dialect: flavour(e), upperCaseKeywords: true })
+  return [lang, flavour(e).language.data.of({
+    autocomplete: completer(() => {
+      const s = get(), t = s.tabs.find((x) => x.id === id)
+      return t?.type === 'sql' && e ? { profileId: t.profileId, database: t.database, engine: e, live: connected(s, t.profileId) } : { profileId: '', database: '', engine: 'mysql', live: false }
+    }),
+  })]
+}
 
 const errorLine = StateEffect.define<number>()
 export const markErrorLine = (view: EditorView, line: number) => view.dispatch({ effects: errorLine.of(line) })
@@ -49,11 +60,11 @@ export function Editor({ id, initial, engine, active }: { id: string; initial: s
         doc: initial,
         extensions: [
           lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), history(), indentOnInput(), bracketMatching(), closeBrackets(),
-          highlightSelectionMatches(), search({ top: true }), syntaxHighlighting(colors), errorField,
+          highlightSelectionMatches(), search({ top: true }), autocompletion({ maxRenderedOptions: 60 }), syntaxHighlighting(colors), errorField,
           EditorView.contentAttributes.of({ 'aria-label': 'SQL editor', spellcheck: 'false' }),
           // Mod-Enter belongs to "run", which the application handles.
-          keymap.of([{ key: 'Mod-Enter', run: () => true }, { key: 'Shift-Mod-Enter', run: () => true }, ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, indentWithTab]),
-          lang.current.of(dialect(engine)), tabs.current.of([EditorState.tabSize.of(tabSize), indentUnit.of(' '.repeat(tabSize))]),
+          keymap.of([{ key: 'Mod-Enter', run: () => true }, { key: 'Shift-Mod-Enter', run: () => true }, ...closeBracketsKeymap, ...completionKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, indentWithTab]),
+          lang.current.of(dialect(id, engine)), tabs.current.of([EditorState.tabSize.of(tabSize), indentUnit.of(' '.repeat(tabSize))]),
           EditorView.updateListener.of((u) => { if (u.docChanged) patchTab(id, { dirty: !isClean(id, u.state.doc) }) }),
         ],
       }),
@@ -63,7 +74,7 @@ export function Editor({ id, initial, engine, active }: { id: string; initial: s
     return () => { forgetEditor(id); v.destroy() }
   }, [id])
 
-  useEffect(() => { view.current?.dispatch({ effects: lang.current.reconfigure(dialect(engine)) }) }, [engine])
+  useEffect(() => { view.current?.dispatch({ effects: lang.current.reconfigure(dialect(id, engine)) }) }, [id, engine])
   useEffect(() => { view.current?.dispatch({ effects: tabs.current.reconfigure([EditorState.tabSize.of(tabSize), indentUnit.of(' '.repeat(tabSize))]) }) }, [tabSize])
   useEffect(() => { if (active) { view.current?.requestMeasure(); view.current?.focus() } }, [active])
   return <div ref={host} className="h-full overflow-hidden select-text" />

@@ -115,6 +115,26 @@ module.exports = (engine) => {
     await cell(h, 'a;b').waitFor()
   })
 
+  step('completion knows tables and columns, formatting keeps the meaning', async () => {
+    await type(h, '')
+    await page.keyboard.type('select c. from customers c')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Home')
+    for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowRight')
+    await page.keyboard.type('bal')
+    await page.locator('.cm-tooltip-autocomplete').getByText('balance').waitFor()
+    await page.waitForTimeout(120) // CodeMirror ignores Enter right after opening
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('End')
+    await page.keyboard.type(" where c.name like 'Cust%' and c.id = 20")
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Format' }).click()
+    await page.waitForFunction(() => [...document.querySelectorAll('.cm-editor')].some((e) => e.offsetParent && e.querySelectorAll('.cm-line').length > 4))
+    await page.keyboard.press('Control+Enter')
+    await done()
+    await cell(h, '20.2500').waitFor()
+  })
+
   step('errors show the server message and the line', async () => {
     await run('SELECT 1 AS ok;\nSELECT nope FROM customers;', 'Control+Shift+Enter')
     await done('Failed')

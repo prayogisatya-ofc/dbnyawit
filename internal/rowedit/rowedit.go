@@ -149,7 +149,9 @@ func (b *builder) where(st *domain.Structure, key []string, orig map[string]*str
 
 func build(a adapter.Adapter, st *domain.Structure, ch Change) (statement, error) {
 	var out statement
-	bad := func(f string, x ...any) (statement, error) { return out, domain.NewError(domain.CodeValidation, f, x...) }
+	bad := func(f string, x ...any) (statement, error) {
+		return out, domain.NewError(domain.CodeValidation, f, x...)
+	}
 	key := st.RowIdentity()
 	b := &builder{a: a, ms: a.Engine().Dialect() == domain.DialectTSQL}
 	table, err := a.QuoteRef(st.Ref)

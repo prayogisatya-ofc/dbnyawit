@@ -1,7 +1,7 @@
 import { ChevronDown, Play, Square, StepForward } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, type Job, type Profile } from '../../bindings/api'
-import { cancelRun, goToLine, run, setTarget, transaction } from '../../app/actions'
+import { cancelRun, format, goToLine, run, setTarget, transaction } from '../../app/actions'
 import { editorOf } from '../../app/editors'
 import { showMenu } from '../../components/Menu'
 import { Splitter } from '../../components/Splitter'
@@ -146,6 +146,7 @@ export function SqlTabView({ tab, active }: { tab: SqlTab; active: boolean }) {
         <button className="tool" disabled={!busy || tab.job?.state === 'cancel-requested'} title="Ask the server to stop (Ctrl+Shift+Backspace)" onClick={() => cancelRun(tab.id)}><Square size={12} />Stop</button>
         <span className="w-px h-5 bg-line mx-1 shrink-0" />
         <Target tab={tab} />
+        <button className="tool" title="Format the selection or the whole text (Ctrl+Shift+F)" onClick={() => format(tab.id)}>Format</button>
         <span className="flex-1" />
         <Tx tab={tab} />
       </div>

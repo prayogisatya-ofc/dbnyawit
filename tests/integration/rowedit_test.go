@@ -52,10 +52,10 @@ func TestRowEdits(t *testing.T) {
 			}
 		}
 		full := func(a, b string) []rowedit.Value {
-			return []rowedit.Value{{"a", s(a)}, {"b", s(b)}, {"big", s("9223372036854775807")}, {"d", s("1234567890123456789012345678.0123456789")}, {"txt", s("O'Brien \\ 漢字 🌾\n;--")},
-				{"old", s("ntext é")}, {"bin", s("0x00FF10")}, {"at", s("2026-12-28 23:59:59.123456")}, {"f", s("0.1")}}
+			return []rowedit.Value{{Column: "a", Text: s(a)}, {Column: "b", Text: s(b)}, {Column: "big", Text: s("9223372036854775807")}, {Column: "d", Text: s("1234567890123456789012345678.0123456789")}, {Column: "txt", Text: s("O'Brien \\ 漢字 🌾\n;--")},
+				{Column: "old", Text: s("ntext é")}, {Column: "bin", Text: s("0x00FF10")}, {Column: "at", Text: s("2026-12-28 23:59:59.123456")}, {Column: "f", Text: s("0.1")}}
 		}
-		must(3, rowedit.Change{Kind: rowedit.Insert, Set: full("1", "x")}, rowedit.Change{Kind: rowedit.Insert, Set: full("1", "y")}, rowedit.Change{Kind: rowedit.Insert, Set: []rowedit.Value{{"a", s("2")}, {"b", s("")}, {"txt", nil}}})
+		must(3, rowedit.Change{Kind: rowedit.Insert, Set: full("1", "x")}, rowedit.Change{Kind: rowedit.Insert, Set: full("1", "y")}, rowedit.Change{Kind: rowedit.Insert, Set: []rowedit.Value{{Column: "a", Text: s("2")}, {Column: "b", Text: s("")}, {Column: "txt", Text: nil}}})
 		if got := r.val("t", "SELECT CONCAT(big, '|', d, '|', dflt, '|', twice) FROM edit_t WHERE b = 'x'"); got != "9223372036854775807|1234567890123456789012345678.0123456789|7|2" {
 			t.Errorf("stored %s", got)
 		}
@@ -80,8 +80,8 @@ func TestRowEdits(t *testing.T) {
 			t.Error("the update changed the wrong rows")
 		}
 		// The same originals are stale now: refused, and the good change with it is rolled back.
-		good := rowedit.Change{Kind: rowedit.Insert, Set: []rowedit.Value{{"a", s("50")}, {"b", s("z")}}}
-		refuse(domain.CodeConflict, good, rowedit.Change{Kind: rowedit.Update, Original: seen, Set: []rowedit.Value{{"txt", s("lost update")}}})
+		good := rowedit.Change{Kind: rowedit.Insert, Set: []rowedit.Value{{Column: "a", Text: s("50")}, {Column: "b", Text: s("z")}}}
+		refuse(domain.CodeConflict, good, rowedit.Change{Kind: rowedit.Update, Original: seen, Set: []rowedit.Value{{Column: "txt", Text: s("lost update")}}})
 		refuse(domain.CodeConflict, good, rowedit.Change{Kind: rowedit.Delete, Original: seen})
 		refuse(domain.CodeSQL, good, good)
 		if r.val("t", "SELECT COUNT(*) FROM edit_t") != "3" {
@@ -89,30 +89,30 @@ func TestRowEdits(t *testing.T) {
 		}
 		// Only the letter case differs: still a change by someone else.
 		r.ok("t", "UPDATE edit_t SET txt = 'abc' WHERE b = 'y'")
-		k := []rowedit.Value{{"a", s("1")}, {"b", s("y")}, {"txt", s("ABC")}}
-		refuse(domain.CodeConflict, rowedit.Change{Kind: rowedit.Update, Original: k, Set: []rowedit.Value{{"txt", s("q")}}})
+		k := []rowedit.Value{{Column: "a", Text: s("1")}, {Column: "b", Text: s("y")}, {Column: "txt", Text: s("ABC")}}
+		refuse(domain.CodeConflict, rowedit.Change{Kind: rowedit.Update, Original: k, Set: []rowedit.Value{{Column: "txt", Text: s("q")}}})
 		// Bad input never reaches the server or is not silently cut.
-		refuse(domain.CodeValidation, rowedit.Change{Kind: rowedit.Update, Original: k[:1], Set: []rowedit.Value{{"txt", s("q")}}})
-		refuse(domain.CodeValidation, rowedit.Change{Kind: rowedit.Update, Original: k[:2], Set: []rowedit.Value{{"big", s("1; DROP TABLE edit_t")}}})
-		refuse(domain.CodeValidation, rowedit.Change{Kind: rowedit.Update, Original: k[:2], Set: []rowedit.Value{{"twice", s("1")}}})
-		refuse(domain.CodeValidation, rowedit.Change{Kind: rowedit.Update, Original: k[:2], Set: []rowedit.Value{{"dflt", nil}}})
-		refuse(domain.CodeSQL, rowedit.Change{Kind: rowedit.Update, Original: k[:2], Set: []rowedit.Value{{"b", s("this is far longer than twenty characters")}}})
-		must(1, rowedit.Change{Kind: rowedit.Update, Original: k[:2], Set: []rowedit.Value{{"b", s("moved")}}})
-		must(1, rowedit.Change{Kind: rowedit.Delete, Original: []rowedit.Value{{"a", s("1")}, {"b", s("moved")}, {"txt", s("abc")}, {"big", s("9223372036854775807")}, {"d", s("1234567890123456789012345678.0123456789")}, {"at", s("2026-12-28 23:59:59.123456")}, {"bin", s("0x00FF10")}, {"old", s("ntext é")}}})
+		refuse(domain.CodeValidation, rowedit.Change{Kind: rowedit.Update, Original: k[:1], Set: []rowedit.Value{{Column: "txt", Text: s("q")}}})
+		refuse(domain.CodeValidation, rowedit.Change{Kind: rowedit.Update, Original: k[:2], Set: []rowedit.Value{{Column: "big", Text: s("1; DROP TABLE edit_t")}}})
+		refuse(domain.CodeValidation, rowedit.Change{Kind: rowedit.Update, Original: k[:2], Set: []rowedit.Value{{Column: "twice", Text: s("1")}}})
+		refuse(domain.CodeValidation, rowedit.Change{Kind: rowedit.Update, Original: k[:2], Set: []rowedit.Value{{Column: "dflt", Text: nil}}})
+		refuse(domain.CodeSQL, rowedit.Change{Kind: rowedit.Update, Original: k[:2], Set: []rowedit.Value{{Column: "b", Text: s("this is far longer than twenty characters")}}})
+		must(1, rowedit.Change{Kind: rowedit.Update, Original: k[:2], Set: []rowedit.Value{{Column: "b", Text: s("moved")}}})
+		must(1, rowedit.Change{Kind: rowedit.Delete, Original: []rowedit.Value{{Column: "a", Text: s("1")}, {Column: "b", Text: s("moved")}, {Column: "txt", Text: s("abc")}, {Column: "big", Text: s("9223372036854775807")}, {Column: "d", Text: s("1234567890123456789012345678.0123456789")}, {Column: "at", Text: s("2026-12-28 23:59:59.123456")}, {Column: "bin", Text: s("0x00FF10")}, {Column: "old", Text: s("ntext é")}}})
 		if !r.ms {
-			must(1, rowedit.Change{Kind: rowedit.Insert, Set: []rowedit.Value{{"a", s("9")}, {"b", s("js")}, {"js", s(`{"k": [1, null]}`)}}})
+			must(1, rowedit.Change{Kind: rowedit.Insert, Set: []rowedit.Value{{Column: "a", Text: s("9")}, {Column: "b", Text: s("js")}, {Column: "js", Text: s(`{"k": [1, null]}`)}}})
 			r.run("t", "DROP TABLE IF EXISTS edit_isam")
 			r.ok("t", "CREATE TABLE edit_isam (a INT PRIMARY KEY) ENGINE=MyISAM")
 			ir := ref
 			ir.Name = "edit_isam"
-			one := rowedit.Change{Kind: rowedit.Insert, Set: []rowedit.Value{{"a", s("1")}}}
+			one := rowedit.Change{Kind: rowedit.Insert, Set: []rowedit.Value{{Column: "a", Text: s("1")}}}
 			_, err := apply(ir, one, one)
 			if e := domain.AsError(err); err == nil || r.val("t", "SELECT COUNT(*) FROM edit_isam") != "1" || e.Hint == "" || e.Hint[:6] != "MyISAM" {
 				t.Errorf("a partial result must be reported: %v", err)
 			}
 		}
 		ref.Name = "edit_nokey"
-		refuse(domain.CodeUnsupported, rowedit.Change{Kind: rowedit.Delete, Original: []rowedit.Value{{"a", s("1")}}})
+		refuse(domain.CodeUnsupported, rowedit.Change{Kind: rowedit.Delete, Original: []rowedit.Value{{Column: "a", Text: s("1")}}})
 		must(1, rowedit.Change{Kind: rowedit.Insert})
 	})
 }
@@ -121,7 +121,7 @@ func TestRowEditsRespectReadOnly(t *testing.T) {
 	each(t, func(p *domain.Profile) { p.ReadOnly = true }, func(t *testing.T, r *rig) {
 		c, _ := r.mgr.Get(r.p.ID)
 		st := &domain.Structure{Ref: domain.ObjectRef{Database: "dbn_test", Name: "x", Kind: domain.ObjTable}, Columns: []domain.Column{{Name: "a", Kind: domain.KindInteger, Type: "int"}}}
-		q := rowedit.Request{Ref: st.Ref, Changes: []rowedit.Change{{Kind: rowedit.Insert, Set: []rowedit.Value{{"a", s("1")}}}}}
+		q := rowedit.Request{Ref: st.Ref, Changes: []rowedit.Change{{Kind: rowedit.Insert, Set: []rowedit.Value{{Column: "a", Text: s("1")}}}}}
 		if _, err := rowedit.Review(context.Background(), c, st, q); domain.AsError(err).Code != domain.CodeReadOnly {
 			t.Errorf("%v", err)
 		}

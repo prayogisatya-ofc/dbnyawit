@@ -15,6 +15,7 @@ import (
 
 	"dbnyawit/internal/connection"
 	"dbnyawit/internal/credentials"
+	"dbnyawit/internal/designer"
 	"dbnyawit/internal/domain"
 	"dbnyawit/internal/execution"
 	"dbnyawit/internal/logging"
@@ -431,6 +432,19 @@ func (a *App) CountRows(tabID, profileID string, r tabledata.Request) (execution
 		return execution.Snapshot{}, domain.AsError(err)
 	}
 	return wrap(a.exec.StartQuery("count", tabID, profileID, r.Ref.Database, q.SQL, q.Args, 1))
+}
+
+// ---- table designer ----
+
+// GenerateDDL returns statements for review; it changes nothing.
+func (a *App) GenerateDDL(profileID string, ref domain.ObjectRef, op designer.Op) ([]string, error) {
+	c, err := a.mgr.Get(profileID)
+	if err != nil {
+		return nil, domain.AsError(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return wrap(designer.Generate(ctx, c, ref, op))
 }
 
 // ---- grid edits ----

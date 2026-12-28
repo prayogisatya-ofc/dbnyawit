@@ -357,6 +357,24 @@ export async function run(id: string, whole: boolean) {
   }
 }
 
+export const format = guard(async (id: string) => {
+  const t = get().tabs.find((x) => x.id === id), view = editorOf(id)
+  if (!t || t.type !== 'sql' || !view) return
+  const engine = get().profiles.find((p) => p.id === t.profileId)?.engine
+  if (!engine) return toast('info', 'Choose a connection first, so that the right SQL dialect is used.')
+  const sel = view.state.selection.main
+  const { from, to } = sel.empty ? { from: 0, to: view.state.doc.length } : sel
+  const { formatSql } = await import('../features/sql-editor/format')
+  let text: string
+  try {
+    text = await formatSql(view.state.sliceDoc(from, to), engine, get().settings.tabSize)
+  } catch (e) {
+    return toast('warning', 'The SQL was left as it is.', (e as Error).message.split('\n')[0])
+  }
+  view.dispatch({ changes: { from, to, insert: text }, selection: sel.empty ? undefined : { anchor: from, head: from + text.length } })
+  view.focus()
+})
+
 export function goToLine(id: string, line: number) {
   const view = editorOf(id)
   if (!view || line < 1 || line > view.state.doc.lines) return

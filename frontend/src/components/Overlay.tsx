@@ -57,7 +57,7 @@ function DialogBody({ d }: { d: Dialog & { resolve: (a: Answer) => void } }) {
           {d.body && <p className="whitespace-pre-line select-text">{d.body}</p>}
         </div>
         {d.list && <ul className="list-disc pl-9">{d.list.map((x) => <li key={x}>{x}</li>)}</ul>}
-        {d.detail && <pre className="max-h-64 overflow-auto p-2 bg-bg border border-line rounded font-mono text-xs select-text">{d.detail}</pre>}
+        {d.detail && <pre className="max-h-72 overflow-auto p-2 bg-bg border border-line rounded font-mono text-xs select-text whitespace-pre-wrap break-words">{d.detail}</pre>}
         {d.input && (
           <label className="flex flex-col gap-1"><span className="label">{d.input.label}</span>
             <input className="field" data-autofocus type={d.input.type ?? 'text'} value={text} autoComplete="off" spellCheck={false} onChange={(e) => setText(e.target.value)} />
