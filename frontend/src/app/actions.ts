@@ -1,0 +1,469 @@
+import { api, copyText, toError, type BrowseRequest, type ObjectRef, type Profile, type SqlFile } from '../bindings/api'
+import { activeTab, adoptJob, connected, get, isBusy, patchTab, set, type SqlTab, type Tab, type TableTab } from '../stores/app'
+import { ask, CANCEL, showError, toast } from '../stores/ui'
+import { editorOf, markSaved } from './editors'
+
+let seq = 0
+const newId = () => `tab-${Date.now().toString(36)}-${++seq}`
+
+const guard = <A extends unknown[]>(f: (...a: A) => Promise<unknown>) => (...a: A) => void f(...a).catch(showError)
+
+// ---- connections ----
+
+export async function connect(profileId: string): Promise<boolean> {
+  const p = get().profiles.find((x) => x.id === profileId)
+  if (!p) return false
+  let password: string | null = null
+  for (;;) {
+    try {
+      const s = await api.connect(profileId, password)
+      set((a) => ({ conns: { ...a.conns, [profileId]: s } }))
+      return true
+    } catch (e) {
+      const err = toError(e)
+      if (err.code !== 'password-required' && err.code !== 'authentication') {
+        showError(e)
+        return false
+      }
+      const a = await ask({
+        title: `Connect to ${p.name}`,
+        body: err.code === 'authentication' ? err.message : `Password for ${p.user} on ${p.host}:${p.port}`,
+        severity: err.code === 'authentication' ? 'warning' : undefined,
+        input: { label: 'Password', type: 'password' },
+        choices: [CANCEL, { id: 'ok', label: 'Connect', kind: 'primary' }],
+      })
+      if (a.id !== 'ok') {
+        set((x) => ({ conns: { ...x.conns, [profileId]: { profileId, status: 'disconnected', info: null, error: null, readOnly: p.readOnly, unlockedUntil: '' } } }))
+        return false
+      }
+      password = a.text
+    }
+  }
+}
+
+export async function disconnect(profileId: string): Promise<boolean> {
+  const open = await api.openTransactions(profileId)
+  if (open.length > 0) {
+    const a = await ask({
+      title: 'Open transactions', severity: 'danger',
+      body: `${open.length} tab(s) on this connection have an open transaction. Disconnecting rolls back their uncommitted changes.`,
+      choices: [CANCEL, { id: 'go', label: 'Roll back and disconnect', kind: 'danger' }],
+    })
+    if (a.id !== 'go') return false
+  }
+  await api.disconnect(profileId)
+  set((s) => ({ tabs: s.tabs.map((t) => (t.type === 'sql' && t.profileId === profileId ? { ...t, session: null } : t)) }))
+  return true
+}
+
+export async function reloadProfiles() {
+  set({ profiles: await api.listProfiles() })
+}
+
+export const deleteProfile = guard(async (p: Profile) => {
+  const a = await ask({
+    title: `Delete ${p.name}?`, severity: 'warning',
+    body: 'The connection profile and its saved password are removed from this computer. The database is not touched.',
+    choices: [CANCEL, { id: 'go', label: 'Delete profile', kind: 'danger' }],
+  })
+  if (a.id !== 'go' || !(await disconnect(p.id))) return
+  await api.deleteProfile(p.id)
+  await reloadProfiles()
+})
+
+export const duplicateProfile = guard(async (id: string) => {
+  const p = await api.duplicateProfile(id)
+  await reloadProfiles()
+  set({ editing: p })
+})
+
+export async function unlockWrites(profileId: string): Promise<boolean> {
+  const p = get().profiles.find((x) => x.id === profileId)
+  if (!p) return false
+  const a = await ask({
+    title: 'Allow changes?', severity: p.environment === 'production' ? 'danger' : 'warning',
+    body: `${p.name} (${p.host}:${p.port}) is read-only. Unlocking allows writes from every tab on this connection for 15 minutes, or until you lock it or disconnect.`,
+    input: { label: `Type "${p.name}" to continue`, mustEqual: p.name },
+    choices: [CANCEL, { id: 'ok', label: 'Unlock writes', kind: 'danger' }],
+  })
+  if (a.id !== 'ok') return false
+  try {
+    const s = await api.unlockWrites(profileId, a.text)
+    set((x) => ({ conns: { ...x.conns, [profileId]: s } }))
+    return true
+  } catch (e) {
+    showError(e)
+    return false
+  }
+}
+export const lockWrites = guard(async (id: string) => {
+  const s = await api.lockWrites(id)
+  set((x) => ({ conns: { ...x.conns, [id]: s } }))
+})
+
+// ---- tabs ----
+
+function addTab(t: Tab) {
+  set((s) => ({ tabs: [...s.tabs, t], active: t.id }))
+}
+
+export function newSql(opts: { text?: string; profileId?: string; database?: string; title?: string; file?: SqlFile } = {}): string {
+  const s = get()
+  const cur = activeTab(s)
+  const profileId = opts.profileId ?? cur?.profileId ?? s.profiles.find((p) => connected(s, p.id))?.id ?? ''
+  const database = opts.database ?? (cur?.profileId === profileId ? (cur.type === 'sql' ? cur.database : cur.ref.database) : (s.conns[profileId]?.info?.database ?? ''))
+  let n = 1
+  while (s.tabs.some((t) => t.title === `Query ${n}`)) n++
+  const id = newId()
+  const f = opts.file
+  addTab({
+    id, type: 'sql', title: opts.title ?? f?.name ?? `Query ${n}`, profileId, database, initial: f?.text ?? opts.text ?? '',
+    file: f ? { path: f.path, name: f.name, encoding: f.encoding, eol: f.eol, mixedEol: f.mixedEol, version: f.version } : null,
+    dirty: false, job: null, session: null,
+  })
+  return id
+}
+
+export function openTable(profileId: string, ref: ObjectRef, view: TableTab['view'] = 'data') {
+  const same = get().tabs.find((t) => t.type === 'table' && t.profileId === profileId && t.ref.database === ref.database && t.ref.schema === ref.schema && t.ref.name === ref.name)
+  if (same) {
+    patchTab(same.id, { view })
+    set({ active: same.id })
+    return
+  }
+  addTab({
+    id: newId(), type: 'table', title: ref.name, profileId, ref, view, job: null, unstable: false, count: null,
+    request: { ref, filters: [], sorts: [], page: 0, size: get().settings.pageSize },
+  })
+}
+
+export const generateSelect = guard(async (profileId: string, ref: ObjectRef) => {
+  newSql({ text: await api.selectTemplate(profileId, ref), profileId, database: ref.database })
+})
+
+/** Resolves false when the user keeps the tab. */
+export async function closeTab(id: string): Promise<boolean> {
+  const t = get().tabs.find((x) => x.id === id)
+  if (!t) return true
+  set({ active: id })
+  if (t.type === 'sql') {
+    if (t.dirty) {
+      const a = await ask({
+        title: `Save changes to ${t.title}?`, body: 'Your changes are lost if you do not save them.',
+        choices: [CANCEL, { id: 'discard', label: "Don't save", kind: 'danger' }, { id: 'save', label: 'Save', kind: 'primary' }],
+      })
+      if (a.id === 'cancel' || (a.id === 'save' && !(await save(id)))) return false
+    }
+    if (isBusy(t.job)) {
+      const a = await ask({
+        title: 'A query is still running', body: 'Closing the tab asks the server to stop it.',
+        choices: [CANCEL, { id: 'go', label: 'Stop and close', kind: 'danger' }],
+      })
+      if (a.id !== 'go') return false
+    }
+    const tx = get().tabs.find((x): x is SqlTab => x.id === id && x.type === 'sql')?.session
+    if (tx?.open && tx.tx !== 'none') {
+      const a = await ask({
+        title: 'Open transaction', severity: 'warning',
+        body: tx.tx === 'unknown' ? 'This tab may have an open transaction. What should happen to it?' : 'This tab has an open transaction. What should happen to its changes?',
+        choices: [CANCEL, { id: 'rollback', label: 'Roll back', kind: 'danger' }, { id: 'commit', label: 'Commit', kind: 'primary' }],
+      })
+      if (a.id === 'cancel') return false
+      try {
+        await api.transaction(id, a.id === 'commit' ? 'commit' : 'rollback')
+      } catch (e) {
+        showError(e)
+        return false
+      }
+    }
+  }
+  try {
+    await api.closeSession(id, true)
+  } catch (e) {
+    showError(e)
+  }
+  set((s) => {
+    const i = s.tabs.findIndex((x) => x.id === id)
+    const tabs = s.tabs.filter((x) => x.id !== id)
+    return { tabs, active: s.active === id ? (tabs[Math.min(i, tabs.length - 1)]?.id ?? '') : s.active }
+  })
+  return true
+}
+
+export function nextTab(step: number) {
+  const { tabs, active } = get()
+  const i = tabs.findIndex((t) => t.id === active)
+  const t = tabs[(i + step + tabs.length) % tabs.length]
+  if (t) set({ active: t.id })
+}
+
+export const renameTab = guard(async (id: string) => {
+  const t = get().tabs.find((x) => x.id === id)
+  if (!t || t.type !== 'sql' || t.file) return
+  const a = await ask({ title: 'Rename tab', input: { label: 'Name', initial: t.title }, choices: [CANCEL, { id: 'ok', label: 'Rename', kind: 'primary' }] })
+  if (a.id === 'ok' && a.text.trim()) patchTab(id, { title: a.text.trim() })
+})
+
+// ---- files ----
+
+const ENCODINGS = [['windows-1252', 'Windows-1252 (Western)'], ['iso-8859-1', 'ISO-8859-1'], ['utf-16le', 'UTF-16 LE'], ['utf-16be', 'UTF-16 BE']] as const
+
+export async function openPath(path: string) {
+  const same = get().tabs.find((t) => t.type === 'sql' && t.file?.path === path)
+  if (same) return set({ active: same.id })
+  let f: SqlFile
+  try {
+    f = await api.openSqlFile(path, '')
+  } catch (e) {
+    const err = toError(e)
+    if (err.hint !== 'choose-encoding') throw e
+    const a = await ask({ title: 'Choose the file encoding', body: err.message, choices: [CANCEL, ...ENCODINGS.map(([id, label]) => ({ id, label }))] })
+    if (a.id === 'cancel') return
+    f = await api.openSqlFile(path, a.id)
+  }
+  newSql({ file: f })
+  set({ recent: await api.recentFiles() })
+  if (f.mixedEol) toast('warning', `${f.name} mixes line ending styles. Saving will use ${f.eol.toUpperCase()} everywhere.`)
+}
+
+export const openFile = guard(async () => {
+  const p = await api.pickSqlFile()
+  if (p) await openPath(p)
+})
+export const openRecent = guard(async (path: string) => {
+  try {
+    await openPath(path)
+  } finally {
+    set({ recent: await api.recentFiles() })
+  }
+})
+
+export async function save(id: string, as = false): Promise<boolean> {
+  const t = get().tabs.find((x) => x.id === id)
+  const view = editorOf(id)
+  if (!t || t.type !== 'sql' || !view) return false
+  const doc = view.state.doc
+  const f: SqlFile = {
+    path: as ? '' : (t.file?.path ?? ''), name: t.file?.name ?? t.title, text: doc.toString(), encoding: t.file?.encoding ?? 'utf-8',
+    eol: t.file?.eol ?? (get().os === 'windows' ? 'crlf' : 'lf'), mixedEol: false, version: as ? '' : (t.file?.version ?? ''),
+  }
+  try {
+    let r: SqlFile | null
+    try {
+      r = await api.saveSqlFile(f, false)
+    } catch (e) {
+      if (toError(e).code !== 'conflict') throw e
+      const a = await ask({
+        title: 'The file changed on disk', severity: 'warning', body: `${f.name} was changed by another program since you opened it.`,
+        choices: [CANCEL, { id: 'as', label: 'Save as…' }, { id: 'over', label: 'Overwrite', kind: 'danger' }],
+      })
+      if (a.id === 'as') return save(id, true)
+      if (a.id !== 'over') return false
+      r = await api.saveSqlFile(f, true)
+    }
+    if (!r) return false
+    if (view.state.doc.eq(doc)) markSaved(id)
+    patchTab(id, { title: r.name, dirty: !view.state.doc.eq(doc), file: { path: r.path, name: r.name, encoding: r.encoding, eol: r.eol, mixedEol: false, version: r.version } })
+    set({ recent: await api.recentFiles() })
+    return true
+  } catch (e) {
+    showError(e)
+    return false
+  }
+}
+
+/** Offers to reload when another program changed the file of a tab. */
+export async function checkExternalChange(id: string) {
+  const t = get().tabs.find((x) => x.id === id)
+  if (!t || t.type !== 'sql' || !t.file) return
+  const file = t.file
+  let changed: boolean
+  try {
+    changed = await api.fileChanged(file.path, file.version)
+  } catch {
+    return // deleted or unreadable: saving will report it
+  }
+  if (!changed) return
+  const a = await ask({
+    title: `${file.name} changed on disk`, severity: t.dirty ? 'warning' : undefined,
+    body: t.dirty ? 'Reloading discards your unsaved changes.' : 'Another program changed this file.',
+    choices: [{ id: 'cancel', label: 'Keep mine' }, { id: 'reload', label: 'Reload', kind: t.dirty ? 'danger' : 'primary' }],
+  })
+  if (a.id !== 'reload') {
+    // Do not ask again for this version; saving still detects the conflict.
+    acknowledged.add(id)
+    return
+  }
+  try {
+    const f = await api.openSqlFile(file.path, file.encoding.startsWith('utf-8') ? '' : file.encoding)
+    const view = editorOf(id)
+    if (!view) return
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: f.text } })
+    markSaved(id)
+    patchTab(id, { dirty: false, file: { ...file, version: f.version, eol: f.eol, encoding: f.encoding } })
+  } catch (e) {
+    showError(e)
+  }
+}
+const acknowledged = new Set<string>()
+export const mayCheck = (id: string) => !acknowledged.has(id)
+
+// ---- running SQL ----
+
+export async function run(id: string, whole: boolean) {
+  const t = get().tabs.find((x) => x.id === id)
+  const view = editorOf(id)
+  if (!t || t.type !== 'sql' || !view || isBusy(t.job)) return
+  if (!t.profileId) return toast('warning', 'Choose a connection for this tab first.')
+  if (!connected(get(), t.profileId) && !(await connect(t.profileId))) return
+  const sel = view.state.selection.main
+  const mode = whole ? 'script' : sel.empty ? 'statement' : 'selection'
+  const tab = get().tabs.find((x): x is SqlTab => x.id === id && x.type === 'sql')
+  if (!tab) return
+  const req = {
+    tabId: id, profileId: tab.profileId, database: tab.database || get().conns[tab.profileId]?.info?.database || '',
+    sql: mode === 'selection' ? view.state.sliceDoc(sel.from, sel.to) : view.state.doc.toString(),
+    mode, cursor: sel.head, firstLine: mode === 'selection' ? view.state.doc.lineAt(sel.from).number : 1,
+    maxRows: get().settings.rowCap, continue: false, confirm: '',
+  } as const
+  try {
+    let r = await api.startQuery(req)
+    if (r.confirm) {
+      const a = await ask({
+        title: r.confirm.severity === 'danger' ? 'Change production data?' : 'Review before running', severity: r.confirm.severity,
+        body: `Target: ${r.confirm.target}`, list: r.confirm.reasons, detail: r.confirm.sql,
+        choices: [CANCEL, { id: 'go', label: 'Run it', kind: 'danger' }],
+      })
+      if (a.id !== 'go') return
+      r = await api.startQuery({ ...req, confirm: r.confirm.token })
+    }
+    if (r.job) {
+      if (req.database !== tab.database) patchTab(id, { database: req.database })
+      adoptJob(id, 'job', r.job)
+    }
+  } catch (e) {
+    const err = toError(e)
+    if (err.code === 'read-only') {
+      const a = await ask({
+        title: 'This connection is read-only', severity: 'warning', body: err.message,
+        choices: [CANCEL, { id: 'unlock', label: 'Unlock writes…', kind: 'danger' }],
+      })
+      if (a.id === 'unlock' && (await unlockWrites(t.profileId))) toast('info', 'Writes are unlocked for 15 minutes. Run the statement again.')
+      return
+    }
+    showError(e)
+    if (err.line) goToLine(id, err.line)
+  }
+}
+
+export function goToLine(id: string, line: number) {
+  const view = editorOf(id)
+  if (!view || line < 1 || line > view.state.doc.lines) return
+  view.dispatch({ selection: { anchor: view.state.doc.line(line).from }, scrollIntoView: true })
+  view.focus()
+}
+
+export const cancelRun = guard(async (id: string) => {
+  const t = get().tabs.find((x) => x.id === id)
+  if (t?.job && isBusy(t.job)) await api.cancelJob(t.job.id)
+})
+
+export const transaction = guard(async (id: string, action: Parameters<typeof api.transaction>[1]) => {
+  patchTab(id, { session: await api.transaction(id, action) })
+})
+
+export async function setTarget(id: string, profileId: string, database: string) {
+  const t = get().tabs.find((x) => x.id === id)
+  if (!t || t.type !== 'sql') return
+  try {
+    if (t.profileId !== profileId) {
+      if (t.session?.open && t.session.tx !== 'none') return toast('warning', 'Commit or roll back the open transaction before changing the connection.')
+      await api.closeSession(id, false)
+      patchTab(id, { profileId, database, session: null, job: null })
+      if (profileId && !connected(get(), profileId) && (await connect(profileId)) && !database) {
+        patchTab(id, { database: get().conns[profileId]?.info?.database ?? '' })
+      }
+      return
+    }
+    const s = await api.setDatabase(id, database)
+    patchTab(id, { database: s.database || database, session: s.open ? s : t.session })
+  } catch (e) {
+    showError(e)
+  }
+}
+
+// ---- table data ----
+
+export const browse = guard(async (id: string, patch: Partial<BrowseRequest> = {}) => {
+  const t = get().tabs.find((x) => x.id === id)
+  if (!t || t.type !== 'table') return
+  const request = { ...t.request, ...patch }
+  const filtersChanged = patch.filters !== undefined
+  patchTab(id, filtersChanged ? { request, count: null } : { request })
+  if (!connected(get(), t.profileId) && !(await connect(t.profileId))) return
+  const r = await api.browseTable(id, t.profileId, request)
+  patchTab(id, { unstable: r.unstable })
+  adoptJob(id, 'job', r.job)
+})
+
+export const countRows = guard(async (id: string) => {
+  const t = get().tabs.find((x) => x.id === id)
+  if (t?.type === 'table') adoptJob(id, 'count', await api.countRows(id, t.profileId, t.request))
+})
+
+export function refreshActive() {
+  const t = activeTab(get())
+  if (t?.type === 'table') set((s) => ({ metadataVersion: { ...s.metadataVersion, [t.profileId]: (s.metadataVersion[t.profileId] ?? 0) + 1 } }))
+  if (t?.type === 'table' && t.view === 'data' && !isBusy(t.job)) browse(t.id)
+}
+
+export const copy = guard(async (text: string, what = '') => {
+  await copyText(text)
+  if (what) toast('info', `${what} copied`)
+})
+
+// ---- quitting ----
+
+export async function requestQuit() {
+  await persistTabs().catch(() => {})
+  for (const t of get().tabs) {
+    const busyOrDirty = t.type === 'sql' && (t.dirty || isBusy(t.job) || (t.session?.open && t.session.tx !== 'none'))
+    if (busyOrDirty && !(await closeTab(t.id))) return
+  }
+  if (get().transfers.some((x) => x.state === 'running')) {
+    const a = await ask({ title: 'An export is running', body: 'Quitting cancels it and removes the unfinished file.', choices: [CANCEL, { id: 'go', label: 'Cancel export and quit', kind: 'danger' }] })
+    if (a.id !== 'go') return
+  }
+  await api.quit()
+}
+
+/** Keeps SQL tabs for the next start, only while the user has opted in. */
+export async function persistTabs() {
+  if (!get().settings.restoreTabs) return
+  const tabs = get().tabs.filter((t) => t.type === 'sql').map((t) => {
+    const text = editorOf(t.id)?.state.doc.toString() ?? t.initial
+    return JSON.stringify({ title: t.title, profileId: t.profileId, database: t.database, path: t.file && !t.dirty ? t.file.path : '', text: t.file && !t.dirty ? '' : text.slice(0, 2_000_000) })
+  })
+  await api.saveTabs(tabs)
+}
+
+/** Reopens tabs. Nothing connects and nothing runs. */
+export async function restoreTabs(saved: string[]) {
+  for (const s of saved) {
+    try {
+      const t = JSON.parse(s) as { title: string; profileId: string; database: string; path: string; text: string }
+      const known = get().profiles.some((p) => p.id === t.profileId)
+      if (t.path) await openPath(t.path)
+      else newSql({ title: t.title, text: t.text, profileId: known ? t.profileId : '', database: known ? t.database : '' })
+      const id = get().active
+      if (t.path && known) patchTab(id, { profileId: t.profileId, database: t.database })
+    } catch (e) {
+      showError(e)
+    }
+  }
+}
+
+export const cancelTable = guard(async (id: string) => {
+  const t = get().tabs.find((x) => x.id === id)
+  if (t?.job && isBusy(t.job)) await api.cancelJob(t.job.id)
+})
