@@ -79,6 +79,7 @@ module.exports = (engine) => {
     await page.getByRole('tab', { name: 'Structure', exact: true }).click()
     await page.getByRole('table', { name: 'Columns' }).getByText(/decimal\(20,4\)/i).waitFor()
     await page.getByRole('table', { name: 'Indexes' }).getByText('uq_email').waitFor()
+    await page.getByRole('heading', { name: 'Triggers' }).waitFor()
     await page.getByRole('tab', { name: 'DDL', exact: true }).click()
     await page.getByText(/CREATE TABLE/).waitFor()
     await page.getByRole('tab', { name: 'Data', exact: true }).click()
@@ -578,6 +579,14 @@ module.exports = (engine) => {
     await page.getByText('Read-only. Unlock…').waitFor()
   })
 
+  step('the user guide opens offline', async () => {
+    await page.getByRole('button', { name: 'View', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'User guide' }).click()
+    await page.getByRole('dialog', { name: 'User guide' }).getByText('Mode read-only').waitFor()
+    await h.shot(`${engine}-guide`)
+    await page.keyboard.press('Escape')
+  })
+
   step('history, settings and theme', async () => {
     await page.getByRole('button', { name: 'History' }).click()
     await page.getByText('(SQL text not recorded)').first().waitFor()
@@ -589,6 +598,11 @@ module.exports = (engine) => {
     await page.getByRole('tab', { name: /^customers/ }).click()
     await h.shot(`${engine}-dark`)
     await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('button', { name: 'Copy diagnostics' }).click()
+    let info = ''
+    for (let i = 0; i < 30 && !info.startsWith('DBNyawit'); i++) { info = await page.evaluate(() => window.runtime.ClipboardGetText()); await page.waitForTimeout(50) }
+    assert.match(info, /^DBNyawit/)
+    assert.doesNotMatch(info, /Nyawit_Test1|localhost|Shop|Live|SELECT/)
     await page.getByLabel('Theme').selectOption('light')
     await page.getByRole('button', { name: 'Done' }).click()
     await h.shot(`${engine}-light`)

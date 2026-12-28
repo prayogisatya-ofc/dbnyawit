@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Boundary } from '../components/Boundary'
 import { Modal } from '../components/Overlay'
 import { openTool, useUi, type Tool } from '../stores/ui'
@@ -8,6 +9,8 @@ import { Palette, Saved } from './palette/Palette'
 import { ImportDialog } from './transfer/ImportDialog'
 import { Report } from './transfer/Report'
 import { ScriptDialog } from './transfer/ScriptDialog'
+
+const Guide = lazy(() => import('./Guide').then((m) => ({ default: m.Guide })))
 
 export function Tools() {
   const t = useUi((s) => s.tool)
@@ -22,6 +25,7 @@ function Body({ t }: { t: Tool }) {
     case 'diagram': return <Diagram profileId={t.profileId} database={t.database} schema={t.schema} />
     case 'palette': return <Palette />
     case 'saved': return <Saved />
+    case 'guide': return <Suspense><Guide /></Suspense>
     case 'report': return <Report t={t.transfer} />
     case 'plan': return (
       <Modal title="Estimated plan" width={1100} onClose={() => openTool(null)} footer={<button className="btn btn-primary" data-autofocus onClick={() => openTool(null)}>Close</button>}>

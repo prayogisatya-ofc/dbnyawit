@@ -30,5 +30,9 @@ import -window "$win" "$out/desktop-2-query.png"
 echo "memory after a query: $(pss "$pid") MiB"
 xdotool key ctrl+w; sleep 1
 import -window "$win" "$out/desktop-3-unsaved.png"
-kill -TERM "$pid"; for _ in $(seq 40); do kill -0 "$pid" 2>/dev/null || { echo "closed cleanly"; exit 0; }; sleep 0.1; done
-echo "did not exit on SIGTERM"; kill -9 "$pid"; exit 1
+xdotool windowsize --sync "$win" 1111 777
+kill -TERM "$pid"; for _ in $(seq 40); do kill -0 "$pid" 2>/dev/null || { echo "closed cleanly"; closed=1; break; }; sleep 0.1; done
+[ -n "${closed:-}" ] || { echo "did not exit on SIGTERM"; kill -9 "$pid"; exit 1; }
+start >/dev/null; pid=$(pgrep -n -x "$(basename "$bin" | cut -c1-15)")
+size=$(xdotool getwindowgeometry "$(xdotool search --sync --name '^DBNyawit$' | tail -1)" | awk '/Geometry/{print $2}')
+kill -TERM "$pid"; [ "$size" = 1111x777 ] && echo "window size restored" || { echo "window size is $size"; exit 1; }

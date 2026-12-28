@@ -78,7 +78,7 @@ function MenuBar() {
       <button className="tool" aria-haspopup="menu" onClick={(e) => at(e, [
         { label: 'All commands…', hint: keysOf('commands'), run: () => openTool({ kind: 'palette' }) }, null,
         { label: 'Reset panel sizes', run: () => void changeSettings({ explorerWidth: 270, editorRatio: 0.45 }) },
-        { label: 'Keyboard shortcuts', run: () => openPanel('shortcuts') }, { label: 'Settings…', run: () => openPanel('settings') }])}>View</button>
+        { label: 'User guide', run: () => openTool({ kind: 'guide' }) }, { label: 'Keyboard shortcuts', run: () => openPanel('shortcuts') }, { label: 'Settings…', run: () => openPanel('settings') }])}>View</button>
       <span className="w-px h-5 bg-line mx-1" />
       <button className="tool" title="New SQL tab (Ctrl+N)" onClick={() => void newSql()}><FilePlus2 size={15} />New SQL</button>
       <button className="tool" title="Open SQL file (Ctrl+O)" onClick={() => openFile()}><FolderOpen size={15} />Open</button>

@@ -39,7 +39,7 @@ export function Palette() {
         { label: 'Show estimated plan', hint: keysOf('plan'), run: () => explain(sql.id) }, { label: 'Save', hint: keysOf('save'), run: () => void save(sql.id) }, { label: 'Save query…', run: () => keepQuery(sql.id) }] : []),
       { label: 'New SQL tab', hint: keysOf('new-tab'), run: () => void newSql() }, { label: 'Open SQL file…', hint: keysOf('open'), run: () => openFile() }, { label: 'Run SQL file…', run: () => runFile() },
       { label: 'New connection…', run: () => set({ editing: {} }) }, { label: 'Saved queries…', run: () => openTool({ kind: 'saved' }) }, { label: 'Query history…', run: () => openPanel('history') }, { label: 'Settings…', run: () => openPanel('settings') },
-      { label: 'Keyboard shortcuts', run: () => openPanel('shortcuts') }, { label: 'Export connections…', run: () => exportProfiles() }, { label: 'Import connections…', run: () => importProfiles() },
+      { label: 'User guide', run: () => openTool({ kind: 'guide' }) }, { label: 'Keyboard shortcuts', run: () => openPanel('shortcuts') }, { label: 'Export connections…', run: () => exportProfiles() }, { label: 'Import connections…', run: () => importProfiles() },
       ...(t ? [{ label: 'Close tab', hint: keysOf('close-tab'), run: () => void closeTab(t.id) }] : []),
       ...tabs.filter((x) => x.id !== t?.id).map((x) => ({ label: `Go to ${x.title}`, hint: 'Tab', run: () => set({ active: x.id }) })),
       ...profiles.flatMap((p) => (connected(get(), p.id) ? [{ label: `Server sessions of ${p.name}…`, run: () => openTool({ kind: 'sessions', profileId: p.id }) }, { label: `Disconnect ${p.name}`, run: () => void disconnect(p.id).catch(showError) }] : [{ label: `Connect ${p.name}`, run: () => void connect(p.id) }])),

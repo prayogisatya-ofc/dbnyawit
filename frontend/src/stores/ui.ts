@@ -19,7 +19,7 @@ export interface Toast { id: number; severity: 'info' | 'warning' | 'error'; tex
 export type Tool =
   | { kind: 'import'; profileId: string; ref: ObjectRef; path: string } | { kind: 'script'; path: string; profileId: string; database: string }
   | { kind: 'plan'; table: InfoTable } | { kind: 'sessions'; profileId: string } | { kind: 'diagram'; profileId: string; database: string; schema: string }
-  | { kind: 'palette' } | { kind: 'saved' } | { kind: 'report'; transfer: Transfer }
+  | { kind: 'palette' } | { kind: 'saved' } | { kind: 'guide' } | { kind: 'report'; transfer: Transfer }
 
 interface UiState {
   tool: Tool | null
