@@ -38,13 +38,11 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
   const [filtering, setFiltering] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [rows, setRows] = useState<number[] | null>(null)
-  const [total, setTotal] = useState<string | null>(null)
+  const [counted, setCounted] = useState({ id: '', text: '' })
   const { job, request, count } = tab
   const countId = count?.state === 'completed' ? count.id : ''
-  useEffect(() => {
-    setTotal(null)
-    if (countId) api.readCell(countId, 0, 0, 0).then((c) => setTotal(c.text), () => {})
-  }, [countId])
+  useEffect(() => { if (countId) api.readCell(countId, 0, 0, 0).then((c) => setCounted({ id: countId, text: c.text }), () => {}) }, [countId])
+  const total = countId !== '' && counted.id === countId ? counted.text : null
   const r = job?.results[0]
   const shown = isFinal(job) ? job : null
   const more = !!r?.truncated

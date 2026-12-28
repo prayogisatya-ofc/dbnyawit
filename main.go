@@ -4,8 +4,11 @@ package main
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/logger"
@@ -50,18 +53,31 @@ func run() error {
 	if size.Maximised {
 		state = options.Maximised
 	}
+	// A terminate signal (logout, kill) must not wait for a confirmation.
+	term := make(chan os.Signal, 1)
+	signal.Notify(term, syscall.SIGTERM, os.Interrupt)
+	go func() { <-term; a.Quit() }()
 	return wails.Run(&options.App{
 		Title: app.Name, Width: size.WindowWidth, Height: size.WindowHeight, MinWidth: 1024, MinHeight: 700, WindowStartState: state,
 		AssetServer:      &assetserver.Options{Assets: assets},
 		BackgroundColour: &options.RGBA{R: 17, G: 19, B: 24, A: 255},
 		LogLevel:         logger.ERROR, LogLevelProduction: logger.ERROR,
-		OnStartup:     func(ctx context.Context) { h.set(ctx) },
-		OnBeforeClose: func(context.Context) bool { return a.BeforeClose() },
-		OnShutdown:    func(context.Context) { a.Shutdown() },
-		Bind:          []any{a},
-		// Errors reach the UI as objects with a code, not as plain text.
-		ErrorFormatter: func(err error) any { return domain.AsError(err) },
+		OnStartup:      func(ctx context.Context) { h.set(ctx) },
+		OnBeforeClose:  func(context.Context) bool { return a.BeforeClose() },
+		OnShutdown:     func(context.Context) { a.Shutdown() },
+		Bind:           []any{a},
+		ErrorFormatter: formatError,
 		Linux:          &linux.Options{Icon: icon, ProgramName: "dbnyawit", WebviewGpuPolicy: linux.WebviewGpuPolicyOnDemand},
 		Windows:        &windows.Options{Theme: windows.SystemDefault, DisablePinchZoom: true},
 	})
+}
+
+// formatError sends the structured error as JSON text: the Wails runtime wraps
+// whatever it gets in new Error(...), which would flatten an object.
+func formatError(err error) any {
+	b, e := json.Marshal(domain.AsError(err))
+	if e != nil {
+		return err.Error()
+	}
+	return string(b)
 }

@@ -1,0 +1,6 @@
+{
+  "name": "dbnyawit-e2e",
+  "private": true,
+  "scripts": { "test": "node --test --test-concurrency=3" },
+  "devDependencies": { "playwright": "1.63.0" }
+}

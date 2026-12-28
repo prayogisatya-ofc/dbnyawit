@@ -6,7 +6,7 @@ import { MenuHost, showMenu, type MenuEntry } from '../components/Menu'
 import { Splitter } from '../components/Splitter'
 import { ConnectionDialog } from '../features/connections/ConnectionDialog'
 import { Explorer } from '../features/explorer/Explorer'
-import { bytes } from '../features/results/cells'
+import { bytes, rowsText } from '../features/results/cells'
 import { Panels } from '../features/settings/Panels'
 import { Elapsed, SqlTabView } from '../features/sql-editor/SqlTabView'
 import { TableTabView } from '../features/table-viewer/TableTabView'
@@ -29,7 +29,7 @@ async function start() {
     if (t.state === 'running') return
     if (t.state === 'completed') {
       const notes = [t.guarded > 0 && `${t.guarded.toLocaleString()} values that look like formulas were prefixed with an apostrophe.`, t.shortened > 0 && `${t.shortened.toLocaleString()} values were longer than what was loaded and are cut off in the file. Export the table instead.`].filter(Boolean).join(' ')
-      toast(t.shortened ? 'warning' : 'info', `Exported ${t.rows.toLocaleString()} rows (${bytes(t.bytes)}) to ${t.path}`, notes || undefined)
+      toast(t.shortened ? 'warning' : 'info', `Exported ${rowsText(t.rows)} (${bytes(t.bytes)}) to ${t.path}`, notes || undefined)
     } else if (t.state === 'cancelled') toast('info', 'Export cancelled. The unfinished file was removed.')
     else if (t.error) showError(t.error)
     setTimeout(() => set((s) => ({ transfers: s.transfers.filter((x) => x.id !== t.id) })), 4000)
@@ -109,7 +109,7 @@ function TabBar() {
               <span className="max-w-52 truncate">{t.title}</span>
               {isBusy(t.job) && <span className="w-1.5 h-1.5 rounded-full bg-accent" title="Running" />}
               <button className="grid place-items-center w-4 h-4 rounded hover:bg-hover" tabIndex={-1} aria-label={`Close ${t.title}`} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); void closeTab(t.id) }}>
-                {t.type === 'sql' && t.dirty ? <Circle size={8} fill="currentColor" aria-label="Unsaved" /> : <X size={12} />}</button>
+                {t.type === 'sql' && t.dirty ? <Circle size={8} fill="currentColor" role="img" aria-label="Unsaved" /> : <X size={12} />}</button>
             </div>
           )
         })}
@@ -148,9 +148,9 @@ function StatusBar() {
   return (
     <footer className="flex items-center gap-4 h-6 px-3 border-t border-line bg-panel text-muted text-xs shrink-0 whitespace-nowrap overflow-hidden">
       <span>{!tab ? 'Ready' : !tab.profileId ? 'No connection' : c?.status === 'connected' ? `${c.info?.product} ${c.info?.version}, ${c.info?.encrypted ? 'encrypted' : 'not encrypted'}` : (c?.status ?? 'disconnected')}</span>
-      {job && <span role="status">{isFinal(job) ? { completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled', 'unknown-outcome': 'Outcome unknown' }[job.state as 'completed'] : 'Running'}, <Elapsed job={job} />{job.results.length > 0 && `, ${rows.toLocaleString()} rows loaded`}</span>}
+      {job && <span role="status">{isFinal(job) ? { completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled', 'unknown-outcome': 'Outcome unknown' }[job.state as 'completed'] : 'Running'}, <Elapsed job={job} />{job.results.length > 0 && `, ${rowsText(rows)} loaded`}</span>}
       <span className="flex-1" />
-      {transfers.filter((t) => t.state === 'running').map((t) => <span key={t.id} className="flex items-center gap-2">Exporting {t.source}: {t.rows.toLocaleString()} rows, {bytes(t.bytes)}<button className="underline" onClick={() => void api.cancelTransfer(t.id).catch(showError)}>Cancel</button></span>)}
+      {transfers.filter((t) => t.state === 'running').map((t) => <span key={t.id} className="flex items-center gap-2">Exporting {t.source}: {rowsText(t.rows)}, {bytes(t.bytes)}<button className="underline" onClick={() => void api.cancelTransfer(t.id).catch(showError)}>Cancel</button></span>)}
       {tab?.type === 'sql' && tab.file && <span>{tab.file.encoding.toUpperCase()}, {tab.file.eol.toUpperCase()}</span>}
     </footer>
   )

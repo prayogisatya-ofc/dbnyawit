@@ -347,6 +347,8 @@ func continues(prev []string, w string) bool {
 			head == "GRANT" || head == "DENY" || head == "REVOKE"
 	case "MERGE":
 		return head == "WITH" || last == "INNER" || last == "LEFT" || last == "OPTION"
+	case "FETCH":
+		return last == "ROWS" || last == "ROW" // OFFSET n ROWS FETCH NEXT m ROWS ONLY
 	case "WITH":
 		return true // table hints and options
 	case "EXEC", "EXECUTE":

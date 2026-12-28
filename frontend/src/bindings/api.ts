@@ -89,7 +89,12 @@ declare global {
 
 export function toError(e: unknown): AppError {
   if (e && typeof e === 'object' && 'message' in e && 'code' in e) return e as AppError
-  return { code: 'internal', message: e instanceof Error ? e.message : String(e) }
+  const text = e instanceof Error ? e.message : String(e)
+  try {
+    const x = JSON.parse(text) as AppError // see formatError in main.go
+    if (x && typeof x.code === 'string' && typeof x.message === 'string') return x
+  } catch { /* a plain message */ }
+  return { code: 'internal', message: text }
 }
 
 async function call<T>(method: string, ...args: unknown[]): Promise<T> {

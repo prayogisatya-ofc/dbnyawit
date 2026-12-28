@@ -19,8 +19,8 @@ interface Props {
   onSelection?: (rows: number[] | null) => void
 }
 
-const guess = (c: ResultColumn) =>
-  Math.min(320, Math.max(72, c.name.length * 8 + 34, { integer: 90, decimal: 110, float: 110, bool: 60, text: 190, json: 240, binary: 160, datetime: 180, date: 96, time: 110, uuid: 270, unknown: 160 }[c.kind]))
+const TYPICAL = { integer: 80, decimal: 110, float: 110, bool: 50, text: 190, json: 240, binary: 160, datetime: 185, date: 96, time: 110, uuid: 270, unknown: 160 }
+const guess = (c: ResultColumn) => Math.min(320, Math.max(c.name.length * 7.5 + c.type.length * 7 + 44, /bigint/i.test(c.type) ? 165 : TYPICAL[c.kind]))
 
 /** Pull-based grid: only visible rows and columns exist in the DOM, and only visible chunks are fetched. */
 export function Grid({ jobId, result, columns, rowCount, firstRow = 0, sorts, onSort, onSelection }: Props) {

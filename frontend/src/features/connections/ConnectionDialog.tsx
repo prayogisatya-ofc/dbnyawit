@@ -34,8 +34,8 @@ const TAB_OF: Partial<Record<keyof Profile, Tab>> = { connectTimeout: 'advanced'
 
 function Field({ label, error, hint, children, className = '' }: { label: string; error?: string; hint?: string; children: ReactNode; className?: string }) {
   return (
-    <label className={`flex flex-col gap-1 min-w-0 ${className}`}><span className="label">{label}</span>{children}
-      {error ? <span className="text-danger text-xs" role="alert">{error}</span> : hint && <span className="text-muted text-xs">{hint}</span>}</label>
+    <div className={`flex flex-col gap-1 min-w-0 ${className}`}><label className="flex flex-col gap-1"><span className="label">{label}</span>{children}</label>
+      {error ? <span className="text-danger text-xs" role="alert">{error}</span> : hint && <span className="text-muted text-xs">{hint}</span>}</div>
   )
 }
 

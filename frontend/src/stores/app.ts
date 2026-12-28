@@ -52,7 +52,7 @@ export function applyJob(j: Job) {
     if (t.id !== j.tabId) continue
     if (j.kind === 'count' && t.type === 'table' && t.count?.id === j.id) {
       found = true
-      patchTab(t.id, { count: j })
+      if (!isFinal(t.count) || isFinal(j)) patchTab(t.id, { count: j })
     } else if (j.kind !== 'count' && t.job?.id === j.id) {
       found = true
       if (isFinal(t.job) && !isFinal(j)) return

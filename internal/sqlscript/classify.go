@@ -285,7 +285,7 @@ func classifyTSQL(src string, toks []token) Info {
 
 func hasOther(top []string) bool {
 	for i, w := range top {
-		if i > 0 && tsqlStarters[w] && w != "SELECT" && w != "WITH" {
+		if i > 0 && tsqlStarters[w] && w != "SELECT" && w != "WITH" && w != "FETCH" { // OFFSET … FETCH
 			return true
 		}
 	}
