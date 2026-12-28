@@ -1,0 +1,9 @@
+/build/bin/
+/frontend/node_modules/
+/frontend/dist/*
+!/frontend/dist/.gitkeep
+/tests/fixtures/certs/*.pem
+/tests/e2e/node_modules/
+/tests/e2e/out/
+*.log
+.task/

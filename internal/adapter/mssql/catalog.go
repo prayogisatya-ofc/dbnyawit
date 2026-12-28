@@ -1,0 +1,325 @@
+package mssql
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"dbnyawit/internal/adapter"
+	"dbnyawit/internal/domain"
+)
+
+func (a *Adapter) Databases(ctx context.Context, db *sql.DB) ([]string, error) {
+	return adapter.Strings(ctx, db, "SELECT name FROM sys.databases WHERE state = 0 AND HAS_DBACCESS(name) = 1 ORDER BY name")
+}
+
+func (a *Adapter) Schemas(ctx context.Context, db *sql.DB, database string) ([]string, error) {
+	d, err := a.QuoteIdentifier(database)
+	if err != nil {
+		return nil, err
+	}
+	// Fixed-role schemas are hidden unless somebody put objects in them.
+	return adapter.Strings(ctx, db, fmt.Sprintf(`SELECT s.name FROM %[1]s.sys.schemas s
+		WHERE s.schema_id < 5 AND s.name = 'dbo' OR s.schema_id BETWEEN 5 AND 16383
+		OR EXISTS (SELECT 1 FROM %[1]s.sys.objects o WHERE o.schema_id = s.schema_id AND o.is_ms_shipped = 0) ORDER BY s.name`, d))
+}
+
+func (a *Adapter) Objects(ctx context.Context, db *sql.DB, database, schema string, kind domain.ObjectKind) ([]domain.Object, error) {
+	types := map[domain.ObjectKind]string{domain.ObjTable: "'U'", domain.ObjView: "'V'", domain.ObjProcedure: "'P','PC'", domain.ObjFunction: "'FN','IF','TF','FS','FT'"}[kind]
+	if types == "" {
+		return nil, adapter.Unsupported(string(kind))
+	}
+	d, err := a.QuoteIdentifier(database)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(`SELECT o.name, ISNULL(CONVERT(nvarchar(4000), p.value), N'')
+		FROM %[1]s.sys.objects o JOIN %[1]s.sys.schemas s ON s.schema_id = o.schema_id
+		LEFT JOIN %[1]s.sys.extended_properties p ON p.class = 1 AND p.major_id = o.object_id AND p.minor_id = 0 AND p.name = N'MS_Description'
+		WHERE s.name = @p1 AND o.is_ms_shipped = 0 AND o.type IN (%[2]s) ORDER BY o.name`, d, types), schema)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Object{}
+	for rows.Next() {
+		o := domain.Object{Kind: kind}
+		if err := rows.Scan(&o.Name, &o.Comment); err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+// fullType renders e.g. nvarchar(50), decimal(38,10), datetime2(7).
+func fullType(base string, maxLen, prec, scale int) string {
+	switch base {
+	case "char", "varchar", "binary", "varbinary", "nchar", "nvarchar":
+		if maxLen == -1 {
+			return base + "(max)"
+		}
+		if base[0] == 'n' {
+			maxLen /= 2
+		}
+		return fmt.Sprintf("%s(%d)", base, maxLen)
+	case "decimal", "numeric":
+		return fmt.Sprintf("%s(%d,%d)", base, prec, scale)
+	case "datetime2", "datetimeoffset", "time":
+		return fmt.Sprintf("%s(%d)", base, scale)
+	}
+	return base
+}
+
+func (a *Adapter) objectID(ctx context.Context, db *sql.DB, ref domain.ObjectRef) (id int64, d string, err error) {
+	if d, err = a.QuoteIdentifier(ref.Database); err != nil {
+		return
+	}
+	err = db.QueryRowContext(ctx, fmt.Sprintf(`SELECT o.object_id FROM %[1]s.sys.objects o JOIN %[1]s.sys.schemas s ON s.schema_id = o.schema_id
+		WHERE s.name = @p1 AND o.name = @p2`, d), ref.Schema, ref.Name).Scan(&id)
+	if err == sql.ErrNoRows {
+		err = domain.NewError(domain.CodeConflict, "%s does not exist or you have no permission to see it", ref)
+	}
+	return
+}
+
+func (a *Adapter) Structure(ctx context.Context, db *sql.DB, ref domain.ObjectRef) (*domain.Structure, error) {
+	id, d, err := a.objectID(ctx, db, ref)
+	if err != nil {
+		return nil, err
+	}
+	st := &domain.Structure{Ref: ref, Columns: []domain.Column{}, Indexes: []domain.Index{}, ForeignKeys: []domain.ForeignKey{}}
+	// Alias types resolve to their system type through system_type_id.
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(`SELECT c.name, c.column_id, ISNULL(b.name, t.name), c.max_length, c.precision, c.scale, c.is_nullable,
+		dc.definition, c.is_identity, c.is_computed, ISNULL(CONVERT(nvarchar(4000), p.value), N'')
+		FROM %[1]s.sys.columns c JOIN %[1]s.sys.types t ON t.user_type_id = c.user_type_id
+		LEFT JOIN %[1]s.sys.types b ON b.user_type_id = c.system_type_id AND b.is_user_defined = 0 AND t.is_assembly_type = 0
+		LEFT JOIN %[1]s.sys.default_constraints dc ON dc.object_id = c.default_object_id
+		LEFT JOIN %[1]s.sys.extended_properties p ON p.class = 1 AND p.major_id = c.object_id AND p.minor_id = c.column_id AND p.name = N'MS_Description'
+		WHERE c.object_id = @p1 ORDER BY c.column_id`, d), id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := map[int]string{}
+	for rows.Next() {
+		var c domain.Column
+		var colID, maxLen int
+		var def sql.NullString
+		if err := rows.Scan(&c.Name, &colID, &c.BaseType, &maxLen, &c.Prec, &c.Scale, &c.Nullable, &def, &c.Identity, &c.Computed, &c.Comment); err != nil {
+			return nil, err
+		}
+		c.Ordinal = len(st.Columns) + 1
+		c.BaseType = strings.ToLower(c.BaseType)
+		c.Type, c.Kind, c.Length = fullType(c.BaseType, maxLen, c.Prec, c.Scale), kindOf(c.BaseType), int64(maxLen)
+		if c.BaseType == "timestamp" {
+			c.Computed = true // rowversion is generated by the server
+		}
+		if def.Valid {
+			c.Default = &def.String
+		}
+		names[colID] = c.Name
+		st.Columns = append(st.Columns, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := a.indexes(ctx, db, d, id, names, st); err != nil {
+		return nil, err
+	}
+	return st, a.foreignKeys(ctx, db, d, id, names, st)
+}
+
+func (a *Adapter) indexes(ctx context.Context, db *sql.DB, d string, id int64, names map[int]string, st *domain.Structure) error {
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(`SELECT i.name, i.is_unique, i.is_primary_key, i.type_desc, i.has_filter, ic.column_id, ic.is_included_column
+		FROM %[1]s.sys.indexes i JOIN %[1]s.sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+		WHERE i.object_id = @p1 AND i.type > 0 AND i.is_hypothetical = 0 AND i.is_disabled = 0
+		ORDER BY i.index_id, ic.is_included_column, ic.key_ordinal, ic.index_column_id`, d), id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		ix := domain.Index{Columns: []string{}, Included: []string{}}
+		var col int
+		var inc bool
+		if err := rows.Scan(&ix.Name, &ix.Unique, &ix.Primary, &ix.Type, &ix.Partial, &col, &inc); err != nil {
+			return err
+		}
+		n := len(st.Indexes)
+		if n == 0 || st.Indexes[n-1].Name != ix.Name {
+			st.Indexes = append(st.Indexes, ix)
+			n++
+		}
+		cur := &st.Indexes[n-1]
+		if inc {
+			cur.Included = append(cur.Included, names[col])
+		} else {
+			cur.Columns = append(cur.Columns, names[col])
+		}
+	}
+	return rows.Err()
+}
+
+func (a *Adapter) foreignKeys(ctx context.Context, db *sql.DB, d string, id int64, names map[int]string, st *domain.Structure) error {
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(`SELECT f.name, fc.parent_column_id, s.name, o.name, rc.name, f.update_referential_action_desc, f.delete_referential_action_desc
+		FROM %[1]s.sys.foreign_keys f JOIN %[1]s.sys.foreign_key_columns fc ON fc.constraint_object_id = f.object_id
+		JOIN %[1]s.sys.objects o ON o.object_id = f.referenced_object_id JOIN %[1]s.sys.schemas s ON s.schema_id = o.schema_id
+		JOIN %[1]s.sys.columns rc ON rc.object_id = fc.referenced_object_id AND rc.column_id = fc.referenced_column_id
+		WHERE f.parent_object_id = @p1 ORDER BY f.name, fc.constraint_column_id`, d), id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var f domain.ForeignKey
+		var col int
+		var rcol string
+		if err := rows.Scan(&f.Name, &col, &f.RefSchema, &f.RefTable, &rcol, &f.OnUpdate, &f.OnDelete); err != nil {
+			return err
+		}
+		f.OnUpdate, f.OnDelete = strings.ReplaceAll(f.OnUpdate, "_", " "), strings.ReplaceAll(f.OnDelete, "_", " ")
+		n := len(st.ForeignKeys)
+		if n == 0 || st.ForeignKeys[n-1].Name != f.Name {
+			st.ForeignKeys = append(st.ForeignKeys, f)
+			n++
+		}
+		cur := &st.ForeignKeys[n-1]
+		cur.Columns, cur.RefColumns = append(cur.Columns, names[col]), append(cur.RefColumns, rcol)
+	}
+	return rows.Err()
+}
+
+func (a *Adapter) Definition(ctx context.Context, db *sql.DB, ref domain.ObjectRef) (string, string, error) {
+	if ref.Kind == domain.ObjTable {
+		return a.tableDDL(ctx, db, ref)
+	}
+	id, d, err := a.objectID(ctx, db, ref)
+	if err != nil {
+		return "", "", err
+	}
+	var def sql.NullString
+	err = db.QueryRowContext(ctx, fmt.Sprintf("SELECT definition FROM %s.sys.sql_modules WHERE object_id = @p1", d), id).Scan(&def)
+	if err == sql.ErrNoRows || (err == nil && !def.Valid) {
+		return "", "", domain.NewError(domain.CodePermission, "The definition of %s is encrypted or you do not have VIEW DEFINITION permission", ref)
+	}
+	return def.String, "", err
+}
+
+// tableDDL rebuilds CREATE TABLE from the catalog; SQL Server has no
+// server-side equivalent of SHOW CREATE TABLE.
+func (a *Adapter) tableDDL(ctx context.Context, db *sql.DB, ref domain.ObjectRef) (string, string, error) {
+	st, err := a.Structure(ctx, db, ref)
+	if err != nil {
+		return "", "", err
+	}
+	id, d, err := a.objectID(ctx, db, ref)
+	if err != nil {
+		return "", "", err
+	}
+	computed, err := a.pairs(ctx, db, fmt.Sprintf("SELECT name, definition + CASE WHEN is_persisted = 1 THEN N' PERSISTED' ELSE N'' END FROM %s.sys.computed_columns WHERE object_id = @p1", d), id)
+	if err != nil {
+		return "", "", err
+	}
+	identity, err := a.pairs(ctx, db, fmt.Sprintf("SELECT name, N'IDENTITY(' + CONVERT(nvarchar(40), seed_value) + N',' + CONVERT(nvarchar(40), increment_value) + N')' FROM %s.sys.identity_columns WHERE object_id = @p1", d), id)
+	if err != nil {
+		return "", "", err
+	}
+	checks, err := a.pairs(ctx, db, fmt.Sprintf("SELECT name, definition FROM %s.sys.check_constraints WHERE parent_object_id = @p1", d), id)
+	if err != nil {
+		return "", "", err
+	}
+	q := func(s string) string { r, _ := a.QuoteIdentifier(s); return r }
+	list := func(cs []string) string {
+		o := make([]string, len(cs))
+		for i, c := range cs {
+			o[i] = q(c)
+		}
+		return strings.Join(o, ", ")
+	}
+	name := q(ref.Schema) + "." + q(ref.Name)
+	var lines, after []string
+	for _, c := range st.Columns {
+		if def, ok := computed[c.Name]; ok {
+			lines = append(lines, "    "+q(c.Name)+" AS "+def)
+			continue
+		}
+		l := "    " + q(c.Name) + " " + c.Type
+		if id, ok := identity[c.Name]; ok {
+			l += " " + id
+		}
+		if c.Nullable {
+			l += " NULL"
+		} else {
+			l += " NOT NULL"
+		}
+		if c.Default != nil {
+			l += " DEFAULT " + *c.Default
+		}
+		lines = append(lines, l)
+	}
+	for _, ix := range st.Indexes {
+		clustered := strings.HasPrefix(ix.Type, "CLUSTERED")
+		if ix.Primary {
+			w := "NONCLUSTERED"
+			if clustered {
+				w = "CLUSTERED"
+			}
+			lines = append(lines, fmt.Sprintf("    CONSTRAINT %s PRIMARY KEY %s (%s)", q(ix.Name), w, list(ix.Columns)))
+			continue
+		}
+		s := "CREATE "
+		if ix.Unique {
+			s += "UNIQUE "
+		}
+		s += ix.Type + " INDEX " + q(ix.Name) + " ON " + name + " (" + list(ix.Columns) + ")"
+		if len(ix.Included) > 0 {
+			s += " INCLUDE (" + list(ix.Included) + ")"
+		}
+		if ix.Partial {
+			s = "-- filtered index, WHERE clause omitted\n-- " + s
+		}
+		after = append(after, s+";")
+	}
+	for _, n := range sortedKeys(checks) {
+		lines = append(lines, "    CONSTRAINT "+q(n)+" CHECK "+checks[n])
+	}
+	for _, f := range st.ForeignKeys {
+		l := fmt.Sprintf("    CONSTRAINT %s FOREIGN KEY (%s) REFERENCES %s.%s (%s)", q(f.Name), list(f.Columns), q(f.RefSchema), q(f.RefTable), list(f.RefColumns))
+		if f.OnDelete != "NO ACTION" {
+			l += " ON DELETE " + f.OnDelete
+		}
+		if f.OnUpdate != "NO ACTION" {
+			l += " ON UPDATE " + f.OnUpdate
+		}
+		lines = append(lines, l)
+	}
+	ddl := "CREATE TABLE " + name + " (\n" + strings.Join(lines, ",\n") + "\n);\n"
+	if len(after) > 0 {
+		ddl += "\n" + strings.Join(after, "\n") + "\n"
+	}
+	return ddl, "Rebuilt from the catalog. Collations, sort direction, partitions, compression, triggers, permissions and filegroups are not included.", nil
+}
+
+func (a *Adapter) pairs(ctx context.Context, db *sql.DB, q string, args ...any) (map[string]string, error) {
+	rows, err := db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	m := map[string]string{}
+	for rows.Next() {
+		var k string
+		var v sql.NullString
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		m[k] = v.String
+	}
+	return m, rows.Err()
+}
+
+func sortedKeys(m map[string]string) []string { return slices.Sorted(maps.Keys(m)) }
