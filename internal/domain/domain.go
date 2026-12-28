@@ -63,6 +63,14 @@ const (
 	TLS10     TLSCompat = "tls10" // TLS 1.0+ and old ciphers (unpatched SQL Server 2014)
 )
 
+// SSHAuth is how to log in to the SSH server.
+type SSHAuth string
+
+const (
+	SSHPassword SSHAuth = "password"
+	SSHKey      SSHAuth = "key"
+)
+
 type Profile struct {
 	ID              string      `json:"id"`
 	Name            string      `json:"name"`
@@ -85,6 +93,12 @@ type Profile struct {
 	QueryTimeout    int         `json:"queryTimeout"`   // seconds, 0 = none
 	MaxConns        int         `json:"maxConns"`
 	LastUsed        string      `json:"lastUsed"`
+	// SSHHost is empty without a tunnel.
+	SSHHost    string  `json:"sshHost"`
+	SSHPort    int     `json:"sshPort"`
+	SSHUser    string  `json:"sshUser"`
+	SSHAuth    SSHAuth `json:"sshAuth"`
+	SSHKeyFile string  `json:"sshKeyFile"`
 }
 
 // Normalize fills safe defaults.
@@ -104,6 +118,13 @@ func (p *Profile) Normalize() {
 	}
 	if p.ConnectTimeout == 0 {
 		p.ConnectTimeout = 10
+	}
+	p.SSHHost = strings.TrimSpace(p.SSHHost)
+	if p.SSHPort == 0 {
+		p.SSHPort = 22
+	}
+	if p.SSHAuth == "" {
+		p.SSHAuth = SSHPassword
 	}
 	if p.MaxConns == 0 {
 		p.MaxConns = 5
@@ -135,6 +156,16 @@ func (p Profile) Validate() error {
 		return bad("Connect timeout must be between 1 and 300 seconds")
 	case p.QueryTimeout < 0 || p.QueryTimeout > 86400:
 		return bad("Query timeout must be between 0 and 86400 seconds")
+	case strings.ContainsAny(p.SSHHost, " /?#@\r\n\t"):
+		return bad("SSH host contains invalid characters")
+	case p.SSHPort < 1 || p.SSHPort > 65535:
+		return bad("SSH port must be between 1 and 65535")
+	case p.SSHHost != "" && p.SSHUser == "":
+		return bad("SSH user is required")
+	case p.SSHAuth != SSHPassword && p.SSHAuth != SSHKey:
+		return bad("Unknown SSH login method %q", p.SSHAuth)
+	case p.SSHHost != "" && p.SSHAuth == SSHKey && p.SSHKeyFile == "":
+		return bad("Choose the SSH key file")
 	case p.MaxConns < 2 || p.MaxConns > 50:
 		return bad("Pool limit must be between 2 and 50")
 	}
@@ -364,6 +395,9 @@ const (
 	CodeConfirm     Code = "confirmation-required"
 	CodeConflict    Code = "conflict"
 	CodePassword    Code = "password-required"
+	CodeSSHPassword Code = "ssh-password-required"
+	CodeHostKey     Code = "ssh-host-unknown"
+	CodeHostChanged Code = "ssh-host-changed"
 	CodeInternal    Code = "internal"
 )
 

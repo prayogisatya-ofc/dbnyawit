@@ -17,6 +17,7 @@ import (
 	"dbnyawit/internal/connection"
 	"dbnyawit/internal/domain"
 	"dbnyawit/internal/execution"
+	"dbnyawit/internal/sshtunnel"
 	"dbnyawit/internal/tabledata"
 	"dbnyawit/internal/transfer"
 	"dbnyawit/internal/workspace"
@@ -160,7 +161,7 @@ func TestSilentServerTimesOut(t *testing.T) {
 		p := s.Profile
 		p.Host, p.Port, p.ConnectTimeout = "127.0.0.1", l.Addr().(*net.TCPAddr).Port, 1
 		start := time.Now()
-		_, err := connection.Test(context.Background(), p, Password)
+		_, err := connection.NewManager(sshtunnel.NewHosts(t.TempDir())).Test(context.Background(), p, connection.Login{Password: Password})
 		var e *domain.Error
 		t.Logf("%s: %v after %.1fs", s.Key, err, time.Since(start).Seconds())
 		if !errors.As(err, &e) || (e.Code != domain.CodeTimeout && e.Code != domain.CodeNetwork) || time.Since(start) > 4*time.Second {

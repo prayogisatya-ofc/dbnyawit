@@ -12,6 +12,7 @@ import (
 	"dbnyawit/internal/adapter"
 	"dbnyawit/internal/adapter/registry"
 	"dbnyawit/internal/domain"
+	"dbnyawit/internal/sshtunnel"
 )
 
 type Status string
@@ -40,6 +41,7 @@ type State struct {
 
 type Conn struct {
 	Profile domain.Profile
+	tunnel  *sshtunnel.Tunnel
 	Adapter adapter.Adapter
 	DB      *sql.DB
 	Info    domain.ServerInfo
@@ -95,7 +97,21 @@ func (c *Conn) Sessions() int {
 	return c.sessions
 }
 
+// Close closes the pool and then the tunnel below it.
+func (c *Conn) Close() {
+	_ = c.DB.Close()
+	if c.tunnel != nil {
+		c.tunnel.Close()
+	}
+}
+
+// Login holds the secrets of one connection attempt.
+type Login struct{ Password, SSH string }
+
+func (l Login) scrub(e *domain.Error) *domain.Error { return scrub(scrub(e, l.Password), l.SSH) }
+
 type Manager struct {
+	Hosts  *sshtunnel.Hosts
 	mu     sync.Mutex
 	conns  map[string]*Conn
 	states map[string]State
@@ -104,8 +120,8 @@ type Manager struct {
 	OnClose func(profileID string)
 }
 
-func NewManager() *Manager {
-	return &Manager{conns: map[string]*Conn{}, states: map[string]State{}, OnState: func(State) {}, OnClose: func(string) {}}
+func NewManager(hosts *sshtunnel.Hosts) *Manager {
+	return &Manager{Hosts: hosts, conns: map[string]*Conn{}, states: map[string]State{}, OnState: func(State) {}, OnClose: func(string) {}}
 }
 
 func scrub(e *domain.Error, password string) *domain.Error {
@@ -115,7 +131,7 @@ func scrub(e *domain.Error, password string) *domain.Error {
 	return e
 }
 
-func dial(ctx context.Context, p domain.Profile, password string) (*Conn, error) {
+func dial(ctx context.Context, p domain.Profile, l Login, hosts *sshtunnel.Hosts) (*Conn, error) {
 	p.Normalize()
 	if err := p.Validate(); err != nil {
 		return nil, err
@@ -124,9 +140,23 @@ func dial(ctx context.Context, p domain.Profile, password string) (*Conn, error)
 	if err != nil {
 		return nil, err
 	}
-	db, err := a.Open(p, password, adapter.Options{})
+	var opt adapter.Options
+	var tunnel *sshtunnel.Tunnel
+	if p.SSHHost != "" {
+		if tunnel, err = sshtunnel.Open(ctx, p, l.SSH, hosts); err != nil {
+			return nil, l.scrub(domain.AsError(err))
+		}
+		opt.Dial = tunnel.Dial
+	}
+	fail := func(e *domain.Error) (*Conn, error) {
+		if tunnel != nil {
+			tunnel.Close()
+		}
+		return nil, l.scrub(e)
+	}
+	db, err := a.Open(p, l.Password, opt)
 	if err != nil {
-		return nil, scrub(a.MapError(err), password)
+		return fail(a.MapError(err))
 	}
 	db.SetMaxOpenConns(p.MaxConns)
 	db.SetMaxIdleConns(2)
@@ -137,13 +167,13 @@ func dial(ctx context.Context, p domain.Profile, password string) (*Conn, error)
 	info, err := a.Info(ctx, db, p)
 	if err != nil {
 		_ = db.Close()
-		e := scrub(a.MapError(err), password)
+		e := a.MapError(err)
 		if ctx.Err() == context.DeadlineExceeded {
 			e = domain.WrapError(domain.CodeTimeout, err, "The server did not respond within %d seconds", p.ConnectTimeout)
 		}
-		return nil, e
+		return fail(e)
 	}
-	return &Conn{Profile: p, Adapter: a, DB: db, Info: info, Jobs: make(chan struct{}, JobsPerProfile)}, nil
+	return &Conn{Profile: p, tunnel: tunnel, Adapter: a, DB: db, Info: info, Jobs: make(chan struct{}, JobsPerProfile)}, nil
 }
 
 type TestResult struct {
@@ -153,17 +183,17 @@ type TestResult struct {
 }
 
 // Test connects, measures and disconnects. Nothing is stored.
-func Test(ctx context.Context, p domain.Profile, password string) (TestResult, error) {
+func (m *Manager) Test(ctx context.Context, p domain.Profile, l Login) (TestResult, error) {
 	t := time.Now()
-	c, err := dial(ctx, p, password)
+	c, err := dial(ctx, p, l, m.Hosts)
 	if err != nil {
 		return TestResult{}, err
 	}
-	defer c.DB.Close()
+	defer c.Close()
 	r := TestResult{Info: c.Info, ConnectMS: ms(time.Since(t))}
 	t = time.Now()
 	if err := c.DB.QueryRowContext(ctx, "SELECT 1").Scan(new(int)); err != nil {
-		return r, scrub(c.Adapter.MapError(err), password)
+		return r, l.scrub(c.Adapter.MapError(err))
 	}
 	r.LatencyMS = ms(time.Since(t))
 	return r, nil
@@ -178,7 +208,7 @@ func (m *Manager) set(s State) {
 	m.OnState(s)
 }
 
-func (m *Manager) Connect(ctx context.Context, p domain.Profile, password string) (State, error) {
+func (m *Manager) Connect(ctx context.Context, p domain.Profile, l Login) (State, error) {
 	m.mu.Lock()
 	if m.states[p.ID].Status == Connecting {
 		m.mu.Unlock()
@@ -194,7 +224,7 @@ func (m *Manager) Connect(ctx context.Context, p domain.Profile, password string
 	m.mu.Unlock()
 	m.OnState(s)
 
-	c, err := dial(ctx, p, password)
+	c, err := dial(ctx, p, l, m.Hosts)
 	if err != nil {
 		e := domain.AsError(err)
 		m.set(State{ProfileID: p.ID, Status: Failed, Error: e, ReadOnly: p.ReadOnly})
@@ -224,7 +254,7 @@ func (m *Manager) Disconnect(profileID string) {
 	delete(m.conns, profileID)
 	m.mu.Unlock()
 	if c != nil {
-		_ = c.DB.Close()
+		c.Close()
 	}
 	m.set(State{ProfileID: profileID, Status: Disconnected})
 }

@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"dbnyawit/internal/admin"
 	"dbnyawit/internal/connection"
 	"dbnyawit/internal/credentials"
 	"dbnyawit/internal/designer"
@@ -23,6 +25,7 @@ import (
 	"dbnyawit/internal/rowedit"
 	"dbnyawit/internal/sqlfile"
 	"dbnyawit/internal/sqlscript"
+	"dbnyawit/internal/sshtunnel"
 	"dbnyawit/internal/tabledata"
 	"dbnyawit/internal/transfer"
 	"dbnyawit/internal/workspace"
@@ -87,7 +90,7 @@ func New(dir string, host Host, secrets Secrets) (*App, error) {
 		secrets = credentials.Store{}
 	}
 	log, lf := logging.New(dir)
-	mgr := connection.NewManager()
+	mgr := connection.NewManager(sshtunnel.NewHosts(dir))
 	a := &App{host: host, store: store, secrets: secrets, mgr: mgr, exec: execution.New(mgr), meta: metadata.New(mgr),
 		xfer: transfer.New(workspace.NewID), log: log, closeLg: lf.Close, approved: map[string]bool{}}
 	mgr.OnState = func(s connection.State) {
@@ -214,9 +217,16 @@ type SavedProfile struct {
 	Warning string         `json:"warning"`
 }
 
-// SaveProfile stores a profile. password is nil when the user did not touch
-// the field; it goes to the credential store or nowhere.
-func (a *App) SaveProfile(p domain.Profile, password *string) (SavedProfile, error) {
+// Typed holds secrets entered by the user; nil when a field was not touched.
+type Typed struct {
+	Password *string `json:"password"`
+	SSH      *string `json:"ssh"` // SSH password or key passphrase
+}
+
+func sshID(id string) string { return id + "/ssh" }
+
+// SaveProfile stores a profile. Secrets go to the credential store or nowhere.
+func (a *App) SaveProfile(p domain.Profile, typed Typed) (SavedProfile, error) {
 	var r SavedProfile
 	if p.ID != "" {
 		if _, err := a.store.Profile(p.ID); err != nil {
@@ -230,16 +240,27 @@ func (a *App) SaveProfile(p domain.Profile, password *string) (SavedProfile, err
 		return r, domain.AsError(err)
 	}
 	r.Profile = saved
-	switch {
-	case !saved.SavePassword:
+	if !saved.SavePassword || saved.SSHHost == "" {
+		_ = a.secrets.Delete(sshID(saved.ID))
+	}
+	if !saved.SavePassword {
 		_ = a.secrets.Delete(saved.ID)
-	case password != nil:
-		if err := a.secrets.Set(saved.ID, *password); err != nil {
+		return r, nil
+	}
+	for _, x := range []struct {
+		id string
+		v  *string
+	}{{saved.ID, typed.Password}, {sshID(saved.ID), typed.SSH}} {
+		if x.v == nil || (x.id != saved.ID && saved.SSHHost == "") {
+			continue
+		}
+		if err := a.secrets.Set(x.id, *x.v); err != nil {
 			r.Warning = domain.AsError(err).Message
 			saved.SavePassword = false
 			if r.Profile, err = a.store.SaveProfile(saved); err != nil {
 				return r, domain.AsError(err)
 			}
+			break
 		}
 	}
 	return r, nil
@@ -257,47 +278,71 @@ func (a *App) DuplicateProfile(id string) (domain.Profile, error) {
 
 func (a *App) DeleteProfile(id string) error {
 	a.mgr.Disconnect(id)
+	_ = a.secrets.Delete(sshID(id))
 	if err := a.secrets.Delete(id); err != nil {
 		a.log.Warn("secret not deleted", "profile", id)
 	}
 	return plain(a.store.DeleteProfile(id))
 }
 
-// password resolves what to log in with: typed now, or saved.
-func (a *App) password(p domain.Profile, typed *string) (string, error) {
-	if typed != nil {
-		return *typed, nil
+// login resolves the secrets: typed now, or saved.
+func (a *App) login(p domain.Profile, typed Typed) (l connection.Login, err error) {
+	get := func(id string, typed *string) (string, bool) {
+		if typed != nil {
+			return *typed, true
+		}
+		if p.ID != "" && p.SavePassword {
+			return a.secrets.Get(id)
+		}
+		return "", false
 	}
-	if p.ID != "" && p.SavePassword {
-		if s, ok := a.secrets.Get(p.ID); ok {
-			return s, nil
+	var ok bool
+	if p.SSHHost != "" {
+		// A key may have no passphrase; the tunnel asks when it needs one.
+		if l.SSH, ok = get(sshID(p.ID), typed.SSH); !ok && p.SSHAuth != domain.SSHKey {
+			return l, domain.NewError(domain.CodeSSHPassword, "Enter the SSH password for %s@%s", p.SSHUser, p.SSHHost)
 		}
 	}
-	return "", domain.NewError(domain.CodePassword, "Enter the password for %s", p.User)
+	if l.Password, ok = get(p.ID, typed.Password); !ok {
+		return l, domain.NewError(domain.CodePassword, "Enter the password for %s", p.User)
+	}
+	return l, nil
 }
 
-func (a *App) TestConnection(p domain.Profile, password *string) (connection.TestResult, error) {
-	pw, err := a.password(p, password)
+func (a *App) TestConnection(p domain.Profile, typed Typed) (connection.TestResult, error) {
+	p.Normalize()
+	l, err := a.login(p, typed)
 	if err != nil {
 		return connection.TestResult{}, err
 	}
-	return wrap(connection.Test(context.Background(), p, pw))
+	return wrap(a.mgr.Test(context.Background(), p, l))
 }
 
-func (a *App) Connect(id string, password *string) (connection.State, error) {
+func (a *App) Connect(id string, typed Typed) (connection.State, error) {
 	p, err := a.store.Profile(id)
 	if err != nil {
 		return connection.State{}, domain.AsError(err)
 	}
-	pw, err := a.password(p, password)
+	l, err := a.login(p, typed)
 	if err != nil {
 		return connection.State{}, err
 	}
-	s, err := a.mgr.Connect(context.Background(), p, pw)
+	s, err := a.mgr.Connect(context.Background(), p, l)
 	if err == nil {
 		_ = a.store.TouchProfile(id)
 	}
 	return wrap(s, err)
+}
+
+// TrustHost stores the key of a SSH server after the user reviewed it.
+func (a *App) TrustHost(host string, port int, fingerprint string) error {
+	return plain(a.mgr.Hosts.Trust(host, port, fingerprint))
+}
+
+func (a *App) ForgetHost(host string, port int) error { return plain(a.mgr.Hosts.Forget(host, port)) }
+
+func (a *App) PickKeyFile() (string, error) {
+	return wrap(a.host.OpenFile("Choose an SSH private key", "*", "All files"))
 }
 
 func (a *App) Disconnect(id string) { a.mgr.Disconnect(id) }
@@ -439,6 +484,57 @@ func (a *App) CountRows(tabID, profileID string, r tabledata.Request) (execution
 		return execution.Snapshot{}, domain.AsError(err)
 	}
 	return wrap(a.exec.StartQuery("count", tabID, profileID, r.Ref.Database, q.SQL, q.Args, 1))
+}
+
+// ---- server information ----
+
+func (a *App) ServerSessions(profileID string) (admin.Table, error) {
+	c, err := a.mgr.Get(profileID)
+	if err != nil {
+		return admin.Table{}, domain.AsError(err)
+	}
+	return wrap(admin.Sessions(context.Background(), c))
+}
+
+func (a *App) Explain(profileID, database, sql string, cursor int) (admin.Table, error) {
+	c, err := a.mgr.Get(profileID)
+	if err != nil {
+		return admin.Table{}, domain.AsError(err)
+	}
+	return wrap(admin.Explain(context.Background(), c, database, sql, cursor))
+}
+
+// MaxDiagram bounds the tables of one diagram.
+const MaxDiagram = 80
+
+// Diagram returns the structure of the named tables.
+func (a *App) Diagram(profileID, database, schema string, tables []string) ([]*domain.Structure, error) {
+	if len(tables) == 0 || len(tables) > MaxDiagram {
+		return nil, domain.NewError(domain.CodeValidation, "Choose 1 to %d tables", MaxDiagram)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	out := []*domain.Structure{}
+	for _, t := range tables {
+		st, err := a.meta.Structure(ctx, profileID, domain.ObjectRef{Database: database, Schema: schema, Name: t, Kind: domain.ObjTable}, false)
+		if err != nil {
+			return nil, domain.AsError(err)
+		}
+		out = append(out, st)
+	}
+	return out, nil
+}
+
+// SaveDiagram writes a picture drawn by the UI.
+func (a *App) SaveDiagram(name, svg string) (string, error) {
+	p, err := a.host.SaveFile("Export diagram", safeName(name)+".svg", "*.svg", "SVG images")
+	if err != nil || p == "" {
+		return "", plain(err)
+	}
+	if filepath.Ext(p) == "" {
+		p += ".svg"
+	}
+	return wrap(p, sqlfile.WriteAtomic(p, func(f *os.File) error { _, err := f.WriteString(svg); return err }))
 }
 
 // ---- table designer ----
@@ -737,6 +833,104 @@ func (a *App) ResetSettings() (workspace.Settings, error) {
 func (a *App) History(limit int) ([]workspace.History, error) { return wrap(a.store.History(limit)) }
 
 func (a *App) ClearHistory() error { return plain(a.store.ClearHistory()) }
+
+// ---- saved queries ----
+
+func (a *App) SavedQueries() ([]workspace.SavedQuery, error) { return wrap(a.store.SavedQueries()) }
+
+func (a *App) SaveQuery(q workspace.SavedQuery) (workspace.SavedQuery, error) {
+	return wrap(a.store.SaveQuery(q))
+}
+
+func (a *App) DeleteQuery(id string) error { return plain(a.store.DeleteQuery(id)) }
+
+// ---- moving profiles and support ----
+
+type profileFile struct {
+	App      string           `json:"app"`
+	Version  int              `json:"version"`
+	Profiles []domain.Profile `json:"profiles"`
+}
+
+// ExportProfiles writes all profiles without secrets and returns the path.
+func (a *App) ExportProfiles() (string, error) {
+	ps, err := a.store.Profiles()
+	if err != nil {
+		return "", domain.AsError(err)
+	}
+	for i := range ps {
+		ps[i].ID, ps[i].LastUsed, ps[i].SavePassword = "", "", false
+	}
+	p, err := a.host.SaveFile("Export connections", "dbnyawit-connections.json", "*.json", "JSON files")
+	if err != nil || p == "" {
+		return "", plain(err)
+	}
+	if filepath.Ext(p) == "" {
+		p += ".json"
+	}
+	b, err := json.MarshalIndent(profileFile{Name, 1, ps}, "", "  ")
+	if err != nil {
+		return "", domain.AsError(err)
+	}
+	return wrap(p, sqlfile.WriteAtomic(p, func(f *os.File) error { _, err := f.Write(b); return err }))
+}
+
+// ImportProfiles adds the profiles of an exported file. Existing ones stay.
+func (a *App) ImportProfiles() (int, error) {
+	p, err := a.host.OpenFile("Import connections", "*.json", "JSON files")
+	if err != nil || p == "" {
+		return 0, plain(err)
+	}
+	f, err := sqlfile.Open(p, "")
+	if err != nil {
+		return 0, domain.AsError(err)
+	}
+	var x profileFile
+	if err := json.Unmarshal([]byte(f.Text), &x); err != nil || x.App != Name || x.Version != 1 {
+		return 0, domain.NewError(domain.CodeValidation, "This is not a DBNyawit connections file")
+	}
+	have, err := a.store.Profiles()
+	if err != nil {
+		return 0, domain.AsError(err)
+	}
+	used := map[string]bool{}
+	for _, h := range have {
+		used[h.Name] = true
+	}
+	for i := range x.Profiles {
+		q := &x.Profiles[i]
+		q.ID, q.LastUsed, q.SavePassword = "", "", false
+		q.Normalize()
+		if err := q.Validate(); err != nil { // all or nothing
+			return 0, domain.NewError(domain.CodeValidation, "Connection %d (%s): %s", i+1, q.Name, domain.AsError(err).Message)
+		}
+		for n, base := 2, q.Name; used[q.Name]; n++ {
+			q.Name = fmt.Sprintf("%s (%d)", base, n)
+		}
+		used[q.Name] = true
+	}
+	for _, q := range x.Profiles {
+		if _, err := a.store.SaveProfile(q); err != nil {
+			return 0, domain.AsError(err)
+		}
+	}
+	return len(x.Profiles), nil
+}
+
+// Diagnostics describes the installation without names, hosts or SQL.
+func (a *App) Diagnostics() string {
+	jobs, sessions, mem := a.exec.Counts()
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %s\n%s/%s, %s\nCredential store available: %t\nJobs kept: %d (%.1f MiB), SQL sessions: %d\n", Name, Version, runtime.GOOS, runtime.GOARCH, runtime.Version(), a.secrets.Available(), jobs, float64(mem)/(1<<20), sessions)
+	for _, s := range a.mgr.States() {
+		if s.Info != nil {
+			fmt.Fprintf(&b, "Connected: %s %s, encrypted: %t, read-only: %t\n", s.Info.Product, s.Info.Version, s.Info.Encrypted, s.ReadOnly)
+		} else if s.Error != nil {
+			fmt.Fprintf(&b, "Connection error: %s %d\n", s.Error.Code, s.Error.EngineCode)
+		}
+	}
+	return b.String()
+}
 
 // SaveTabs keeps restorable tabs, only while the user has opted in.
 func (a *App) SaveTabs(tabs []string) error {

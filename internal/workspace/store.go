@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // pure Go driver, keeps cross-compiling simple
@@ -352,4 +353,60 @@ func (s *Store) Tabs() ([]string, error) {
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// ---- saved queries ----
+
+type SavedQuery struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	SQL     string `json:"sql"`
+	Dialect string `json:"dialect"` // empty for any
+	Updated string `json:"updated"`
+}
+
+func (s *Store) SavedQueries() ([]SavedQuery, error) {
+	rows, err := s.db.Query("SELECT id, title, sql, dialect, updated_at FROM saved_queries ORDER BY title COLLATE NOCASE")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SavedQuery{}
+	for rows.Next() {
+		var q SavedQuery
+		if err := rows.Scan(&q.ID, &q.Title, &q.SQL, &q.Dialect, &q.Updated); err != nil {
+			return nil, err
+		}
+		out = append(out, q)
+	}
+	return out, rows.Err()
+}
+
+// SaveQuery inserts, or replaces the query with the same title.
+func (s *Store) SaveQuery(q SavedQuery) (SavedQuery, error) {
+	q.Title = strings.TrimSpace(q.Title)
+	switch {
+	case q.Title == "":
+		return q, domain.NewError(domain.CodeValidation, "Enter a title")
+	case len(q.SQL) > 1<<20:
+		return q, domain.NewError(domain.CodeValidation, "Saved queries are limited to 1 MiB. Save it as a file instead.")
+	}
+	q.ID, q.Updated = NewID(), domain.NowUTC()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return q, err
+	}
+	defer tx.Rollback() //nolint:errcheck // no effect after the commit
+	if _, err := tx.Exec("DELETE FROM saved_queries WHERE title = ?", q.Title); err != nil {
+		return q, err
+	}
+	if _, err := tx.Exec("INSERT INTO saved_queries (id, title, sql, dialect, updated_at) VALUES (?, ?, ?, ?, ?)", q.ID, q.Title, q.SQL, q.Dialect, q.Updated); err != nil {
+		return q, err
+	}
+	return q, tx.Commit()
+}
+
+func (s *Store) DeleteQuery(id string) error {
+	_, err := s.db.Exec("DELETE FROM saved_queries WHERE id = ?", id)
+	return err
 }

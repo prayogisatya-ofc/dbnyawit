@@ -15,6 +15,7 @@ import (
 	"dbnyawit/internal/domain"
 	"dbnyawit/internal/execution"
 	"dbnyawit/internal/metadata"
+	"dbnyawit/internal/sshtunnel"
 	"dbnyawit/internal/tabledata"
 	"dbnyawit/internal/transfer"
 	"dbnyawit/internal/workspace"
@@ -37,11 +38,11 @@ func newRig(t *testing.T, s Server, change func(*domain.Profile)) *rig {
 	if change != nil {
 		change(&p)
 	}
-	r := &rig{t: t, mgr: connection.NewManager(), p: p, ms: p.Engine == domain.SQLServer, hist: make(chan execution.HistoryEntry, 100)}
+	r := &rig{t: t, mgr: connection.NewManager(sshtunnel.NewHosts(t.TempDir())), p: p, ms: p.Engine == domain.SQLServer, hist: make(chan execution.HistoryEntry, 100)}
 	r.exec, r.meta = execution.New(r.mgr), metadata.New(r.mgr)
 	r.exec.OnHistory = func(h execution.HistoryEntry) { r.hist <- h }
 	r.mgr.OnClose = r.exec.CloseProfile
-	if _, err := r.mgr.Connect(context.Background(), p, Password); err != nil {
+	if _, err := r.mgr.Connect(context.Background(), p, connection.Login{Password: Password}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(r.mgr.Close)
