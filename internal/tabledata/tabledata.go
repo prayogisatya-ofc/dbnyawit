@@ -50,6 +50,8 @@ type Statement struct {
 	Args []any
 	// Unstable warns that rows may repeat or go missing between pages.
 	Unstable bool
+	// Database is opened first when the text is not fully qualified.
+	Database string
 }
 
 var ops = map[Op]string{Eq: "=", Ne: "<>", Lt: "<", Le: "<=", Gt: ">", Ge: ">="}
@@ -228,6 +230,55 @@ func SelectTemplate(a adapter.Dialect, st *domain.Structure, limit int) (string,
 	sel = strings.Replace(strings.Replace(sel, "SELECT ", "SELECT\n    ", 1), ", ", ",\n    ", -1)
 	sel = strings.Replace(sel, " FROM ", "\nFROM ", 1)
 	return strings.Replace(a.Page(sel, o, limit, 0), " ORDER BY ", "\nORDER BY ", 1) + ";\n", nil
+}
+
+// ChangeTemplate drafts an INSERT, UPDATE or DELETE. As drafted, UPDATE and
+// DELETE match no row, so running them unfinished changes nothing.
+func ChangeTemplate(a adapter.Dialect, st *domain.Structure, verb string) (string, error) {
+	t, err := a.QuoteRef(st.Ref)
+	if err != nil {
+		return "", err
+	}
+	var names, values, sets []string
+	hint := func(c domain.Column) string {
+		x := c.Type
+		if c.Default != nil {
+			x += ", has a default"
+		} else if !c.Nullable {
+			x += ", required"
+		}
+		return "NULL /* " + strings.ReplaceAll(x, "*/", "* /") + " */"
+	}
+	quoted := map[string]string{}
+	for _, c := range st.Columns {
+		q, err := a.QuoteIdentifier(c.Name)
+		if err != nil {
+			return "", err
+		}
+		quoted[c.Name] = q
+		if c.Lock() != "" {
+			continue
+		}
+		names, values, sets = append(names, q), append(values, hint(c)), append(sets, q+" = "+hint(c))
+	}
+	cond := []string{}
+	for _, k := range st.Key {
+		cond = append(cond, quoted[k]+" = NULL")
+	}
+	if len(cond) == 0 {
+		cond = []string{"1 = 0 /* write a condition */"}
+	}
+	where := "\nWHERE " + strings.Join(cond, "\n  AND ") + ";\n"
+	const sep = ",\n    "
+	switch verb {
+	case "insert":
+		return "INSERT INTO " + t + " (\n    " + strings.Join(names, sep) + "\n) VALUES (\n    " + strings.Join(values, sep) + "\n);\n", nil
+	case "update":
+		return "UPDATE " + t + "\nSET\n    " + strings.Join(sets, sep) + where, nil
+	case "delete":
+		return "DELETE FROM " + t + where, nil
+	}
+	return "", domain.NewError(domain.CodeValidation, "Unknown statement %q", verb)
 }
 
 func (r Request) Describe() string { return fmt.Sprintf("%s page %d", r.Ref, r.Page+1) }

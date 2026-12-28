@@ -47,6 +47,9 @@ func (a *Adapter) Open(p domain.Profile, password string, opt adapter.Options) (
 		Protocols: []string{"tcp"}, Parameters: map[string]string{}, ProtocolParameters: map[string]any{},
 		Encryption: msdsn.EncryptionDisabled,
 	}
+	if p.Instance != "" {
+		c.Instance, c.Port, c.BrowserMessage = p.Instance, 0, msdsn.BrowserAllInstances // the driver asks the browser service
+	}
 	if t != nil {
 		// See msdsn.SetupTLS: SQL Server expects one TCP segment per TDS package.
 		t.DynamicRecordSizingDisabled = true

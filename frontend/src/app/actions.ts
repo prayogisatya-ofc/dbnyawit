@@ -1,4 +1,4 @@
-import { api, copyText, toError, type AppError, type BrowseRequest, type ObjectRef, type Profile, type SqlFile, type Typed } from '../bindings/api'
+import { api, copyText, toError, type AppError, type BrowseRequest, type Mark, type ObjectRef, type Profile, type Settings, type SqlFile, type Typed } from '../bindings/api'
 import { activeTab, adoptJob, connected, get, isBusy, patchTab, set, type SqlTab, type Tab, type TableTab } from '../stores/app'
 import { ask, CANCEL, openTool, showError, toast } from '../stores/ui'
 import { editorOf, markSaved } from './editors'
@@ -139,6 +139,22 @@ export function newSql(opts: { text?: string; profileId?: string; database?: str
   return id
 }
 
+export const sameMark = (a: Mark, b: Mark) => a.profileId === b.profileId && a.ref.kind === b.ref.kind && a.ref.database === b.ref.database && a.ref.schema === b.ref.schema && a.ref.name === b.ref.name
+const setMarks = (m: Partial<Pick<Settings, 'favorites' | 'recentObjects'>>) => {
+  set((s) => ({ settings: { ...s.settings, ...m } }))
+  void api.updateSettings(get().settings).catch(showError)
+}
+export function toggleFavorite(m: Mark) {
+  const f = get().settings.favorites
+  setMarks({ favorites: f.some((x) => sameMark(x, m)) ? f.filter((x) => !sameMark(x, m)) : [...f, m] })
+}
+
+/** Opens an object from a favourite, a recent entry or a search; connects first when needed. */
+export async function openMark(m: Mark) {
+  if (!connected(get(), m.profileId) && !(await connect(m.profileId))) return
+  openTable(m.profileId, m.ref, m.ref.kind === 'table' || m.ref.kind === 'view' ? 'data' : 'ddl')
+}
+
 export function openTable(profileId: string, ref: ObjectRef, view: TableTab['view'] = 'data') {
   const same = get().tabs.find((t) => t.type === 'table' && t.profileId === profileId && t.ref.database === ref.database && t.ref.schema === ref.schema && t.ref.name === ref.name)
   if (same) {
@@ -146,14 +162,16 @@ export function openTable(profileId: string, ref: ObjectRef, view: TableTab['vie
     set({ active: same.id })
     return
   }
+  const { settings } = get(), mine = { profileId, ref }
+  setMarks({ recentObjects: [mine, ...settings.recentObjects.filter((m) => !sameMark(m, mine))].slice(0, 20) })
   addTab({
     id: newId(), type: 'table', title: ref.name, profileId, ref, view, job: null, unstable: false, count: null, pending: 0,
     request: { ref, filters: [], sorts: [], page: 0, size: get().settings.pageSize },
   })
 }
 
-export const generateSelect = guard(async (profileId: string, ref: ObjectRef) => {
-  newSql({ text: await api.selectTemplate(profileId, ref), profileId, database: ref.database })
+export const generate = guard(async (profileId: string, ref: ObjectRef, verb: 'select' | 'insert' | 'update' | 'delete') => {
+  newSql({ text: await api.template(profileId, ref, verb), profileId, database: ref.database })
 })
 
 /** Resolves false when the user keeps the tab. */

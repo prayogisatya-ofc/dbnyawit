@@ -98,11 +98,11 @@ function Results({ tab }: { tab: SqlTab }) {
         ))}
         <button role="tab" aria-selected={shown === 'messages'} className="subtab" onClick={() => setView('messages')}>Messages{warnings > 0 && <span className={job.error ? 'text-danger' : 'text-warn'}> ({warnings})</span>}</button>
         <span className="flex-1" />
-        {r?.truncated && <span className="text-warn px-2 whitespace-nowrap" title="The query itself was not changed. Raise the row limit in Settings, or export the table.">Partial: stopped at the {r.truncated}</span>}
+        {r?.truncated && <span className="text-warn px-2 whitespace-nowrap" title="The query itself was not changed. Export offers every row, or raise the row limit in Settings.">Partial: stopped at the {r.truncated}</span>}
         {r && <button className="tool mr-1" disabled={!done || r.rowCount === 0} onClick={() => setExporting(true)}>Export…</button>}
       </div>
       <div className="flex-1 min-h-0">
-        {r && r.rowCount > 0 && <Grid key={`${job.id}-${shown}`} jobId={job.id} result={shown as number} columns={r.columns} rowCount={r.rowCount} onSelection={setRows} />}
+        {r && r.rowCount > 0 && <Grid key={`${job.id}-${shown}`} jobId={job.id} result={shown as number} columns={r.columns} rowCount={r.rowCount} onSelection={setRows} layout={`${tab.id}/${shown}`} source={{ profileId: tab.profileId, ref: null }} />}
         {r && r.rowCount === 0 && <p className="p-4 text-muted">{done ? 'No rows. ' : ''}Columns: {r.columns.map((c) => c.name).join(', ')}</p>}
         {!r && (
           <div className="h-full overflow-auto p-3 font-mono text-xs select-text" role="log">
@@ -122,6 +122,7 @@ function Results({ tab }: { tab: SqlTab }) {
       </div>
       {exporting && r && <ExportDialog onClose={() => setExporting(false)} scopes={[
         { id: 'all', label: `All ${r.rowCount.toLocaleString()} loaded rows${r.truncated ? ' (the result is partial)' : ''}`, start: (csv) => api.exportResult({ jobId: job.id, result: shown as number, rows: null, name: tab.title.replace(/\.sql$/i, ''), csv }) },
+        ...(r.rerun && r.truncated ? [{ id: 'query', label: 'Every row: runs the query again, on a separate connection', start: (csv: Parameters<typeof api.exportResult>[0]['csv']) => api.exportQuery(tab.profileId, job.database, { jobId: job.id, result: shown as number, rows: null, name: tab.title.replace(/\.sql$/i, ''), csv }) }] : []),
         ...(rows ? [{ id: 'sel', label: `${rows.length.toLocaleString()} selected rows`, start: (csv: Parameters<typeof api.exportResult>[0]['csv']) => api.exportResult({ jobId: job.id, result: shown as number, rows, name: tab.title.replace(/\.sql$/i, ''), csv }) }] : []),
       ]} />}
     </div>

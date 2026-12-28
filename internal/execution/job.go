@@ -52,7 +52,10 @@ type Result struct {
 	// Truncated explains why rows are missing; empty when complete.
 	Truncated string `json:"truncated"`
 	Unit      int    `json:"unit"`
-	rows      [][]domain.Cell
+	// Rerun tells that the query can safely run again to export every row.
+	Rerun bool   `json:"rerun"`
+	sql   string // only when Rerun
+	rows  [][]domain.Cell
 }
 
 type TxState string
@@ -93,6 +96,7 @@ type Snapshot struct {
 }
 
 type Job struct {
+	reader    string // the text, when the whole script is one reading statement
 	mu        sync.Mutex
 	snap      Snapshot
 	results   []*Result
@@ -118,7 +122,7 @@ func (j *Job) snapshotLocked() Snapshot {
 	}
 	s.Results = make([]Result, len(j.results))
 	for i, r := range j.results {
-		s.Results[i] = Result{Columns: r.Columns, RowCount: r.RowCount, Truncated: r.Truncated, Unit: r.Unit}
+		s.Results[i] = Result{Columns: r.Columns, RowCount: r.RowCount, Truncated: r.Truncated, Unit: r.Unit, Rerun: r.Rerun}
 	}
 	s.Messages = append([]Message{}, s.Messages...)
 	if s.Session != nil {
@@ -162,7 +166,7 @@ func (j *Job) setState(s State) {
 
 func (j *Job) Columns(cols []domain.ResultColumn) {
 	j.mu.Lock()
-	j.results = append(j.results, &Result{Columns: cols, Unit: j.unit})
+	j.results = append(j.results, &Result{Columns: cols, Unit: j.unit, Rerun: j.reader != "", sql: j.reader})
 	j.mu.Unlock()
 	j.setState(Streaming)
 }
@@ -283,6 +287,20 @@ func (j *Job) Cell(i, row, col int) (domain.Cell, error) {
 		return domain.Cell{}, domain.NewError(domain.CodeValidation, "No such cell")
 	}
 	return r.rows[row][col], nil
+}
+
+// Query returns the text of a result that may run again.
+func (j *Job) Query(i int) (string, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	r, err := j.result(i)
+	if err != nil {
+		return "", err
+	}
+	if !r.Rerun {
+		return "", domain.NewError(domain.CodeUnsupported, "Only a single reading statement can run again for an export")
+	}
+	return r.sql, nil
 }
 
 // Rows returns the stored rows for export. The slice must not be modified.

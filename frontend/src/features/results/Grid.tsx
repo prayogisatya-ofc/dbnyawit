@@ -1,12 +1,13 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { api, type Cell, type ResultColumn, type Sort } from '../../bindings/api'
+import { api, type Cell, type ObjectRef, type ResultColumn, type Sort } from '../../bindings/api'
 import { showMenu } from '../../components/Menu'
 import { copy } from '../../app/actions'
 import { showError, toast } from '../../stores/ui'
 import { cellText, inRange, rangeOf, tsv, type Range } from './cells'
 import { CellViewer } from './CellViewer'
+import { RowViewer } from './RowViewer'
 
 const ROW = 26
 const CHUNK = 200
@@ -28,6 +29,8 @@ export interface GridEdit {
 interface Props {
   edit?: GridEdit
   jobId: string; result: number; columns: ResultColumn[]; rowCount: number; firstRow?: number
+  layout?: string // remembers widths and visible columns under this name
+  source?: { profileId: string; ref: ObjectRef | null }
   sorts?: Sort[]; onSort?: (column: string, add: boolean) => void
   onSelection?: (rows: number[] | null) => void
 }
@@ -35,23 +38,32 @@ interface Props {
 const TYPICAL = { integer: 80, decimal: 110, float: 110, bool: 50, text: 190, json: 240, binary: 160, datetime: 185, date: 96, time: 110, uuid: 270, unknown: 160 }
 const guess = (c: ResultColumn) => Math.min(320, Math.max(c.name.length * 7.5 + c.type.length * 7 + 44, /bigint/i.test(c.type) ? 165 : TYPICAL[c.kind]))
 
+const remembered = new Map<string, { names: string; widths: number[]; view: number[] }>()
+
 const ROW_TONE = { '': '', changed: 'bg-warn/10', added: 'bg-ok/10', deleted: 'bg-danger/15 line-through' }
 
 /** Pull-based grid: only visible rows and columns exist in the DOM, and only visible chunks are fetched. */
-export function Grid({ jobId, result, columns, rowCount: loadedRows, firstRow = 0, sorts, onSort, onSelection, edit }: Props) {
+export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstRow = 0, sorts, onSort, onSelection, edit, layout = '', source }: Props) {
   const rowCount = loadedRows + (edit?.added ?? 0)
   const box = useRef<HTMLDivElement>(null)
   const chunks = useRef(new Map<number, Cell[][] | 'loading'>())
   const [, redraw] = useState(0)
-  const [widths, setWidths] = useState(() => columns.map(guess))
+  const names = all.map((c) => c.name).join('\n')
+  const kept = remembered.get(layout)?.names === names ? remembered.get(layout) : undefined
+  const [widths, setWidths] = useState(() => kept?.widths ?? all.map(guess))
+  // The grid counts visible columns; view gives their position in the result.
+  const [view, setView] = useState(() => kept?.view ?? all.map((_, i) => i))
+  const columns = useMemo(() => view.map((i) => all[i]!), [view, all])
+  useEffect(() => { if (layout) remembered.set(layout, { names, widths, view }) }, [layout, names, widths, view])
+  const [record, setRecord] = useState<number | null>(null)
   const [sel, setSel] = useState<Range | null>(null)
   const [editing, setEditing] = useState<{ row: number; col: number; text: string } | null>(null)
   const [viewing, setViewing] = useState<{ row: number; col: number } | null>(null)
   const dragging = useRef(false)
 
   const rows = useVirtualizer({ count: rowCount, getScrollElement: () => box.current, estimateSize: () => ROW, overscan: 12 })
-  const cols = useVirtualizer({ count: columns.length, getScrollElement: () => box.current, estimateSize: (i) => widths[i] ?? 120, horizontal: true, overscan: 3, scrollPaddingStart: NUM })
-  useEffect(() => { cols.measure() }, [widths, cols])
+  const cols = useVirtualizer({ count: columns.length, getScrollElement: () => box.current, estimateSize: (i) => widths[view[i]!] ?? 120, horizontal: true, overscan: 3, scrollPaddingStart: NUM })
+  useEffect(() => { cols.measure() }, [widths, view, cols])
 
   const load = useCallback(async (chunk: number, total: number) => {
     if (chunks.current.has(chunk)) return
@@ -87,13 +99,13 @@ export function Grid({ jobId, result, columns, rowCount: loadedRows, firstRow = 
     return k && k !== 'loading' ? k[r % CHUNK] : undefined
   }
   const cell = (r: number, c: number): Cell | undefined => {
-    const v = rowOf(r)?.[c]
-    return edit ? edit.value(r, c, v) : v
+    const v = rowOf(r)?.[view[c]!]
+    return edit ? edit.value(r, view[c]!, v) : v
   }
 
   const startEdit = (r: number, c: number, typed?: string) => {
     if (!edit) return
-    const why = edit.state(r) === 'deleted' ? 'belongs to a row that will be deleted' : edit.locked(c)
+    const why = edit.state(r) === 'deleted' ? 'belongs to a row that will be deleted' : edit.locked(view[c]!)
     if (why) return toast('info', `${columns[c]!.name} ${why}.`)
     const v = cell(r, c)
     if (v === undefined) return
@@ -108,7 +120,7 @@ export function Grid({ jobId, result, columns, rowCount: loadedRows, firstRow = 
     const before = cell(row, col)
     setEditing(null)
     // Opening and leaving a NULL or default cell untouched keeps it.
-    if (keep && !((before === null || typeof before === 'object') && text === '') && before !== text) edit?.set(row, col, text, rowOf(row))
+    if (keep && !((before === null || typeof before === 'object') && text === '') && before !== text) edit?.set(row, view[col]!, text, rowOf(row))
     box.current?.focus()
     if (dr || dc) move(row + dr, col + dc, false)
   }
@@ -144,9 +156,9 @@ export function Grid({ jobId, result, columns, rowCount: loadedRows, firstRow = 
           const r = top + out.length, row = edit ? loaded.map((v, c) => edit.value(r, c, v) ?? null) : loaded
           const line: (string | null)[] = []
           for (let c = left; c <= right; c++) {
-            const v = row[c] ?? null
+            const v = row[view[c]!] ?? null
             // Never copy a shortened value.
-            line.push(v !== null && typeof v === 'object' ? (await api.readCell(jobId, result, r, c)).text : v)
+            line.push(v !== null && typeof v === 'object' ? (await api.readCell(jobId, result, r, view[c]!)).text : v)
           }
           out.push(line)
         }
@@ -155,6 +167,31 @@ export function Grid({ jobId, result, columns, rowCount: loadedRows, firstRow = 
     } catch (e) {
       showError(e)
     }
+  }
+
+  const copyAs = async (format: 'csv' | 'json' | 'insert') => {
+    if (!sel) return
+    const { top, bottom, left, right } = rangeOf(sel)
+    if (bottom >= loadedRows || picked().some((r) => edit?.state(r))) return toast('info', 'Save or discard the changes in these rows first.')
+    try {
+      copy(await api.copyRows({ jobId, result, from: top, to: bottom, columns: view.slice(left, right + 1), format, profileId: source?.profileId ?? '', ref: source?.ref ?? null }), 'Selection')
+    } catch (e) {
+      showError(e)
+    }
+  }
+  const columnMenu = (e: MouseEvent, c: number) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const change = (v: number[]) => { setSel(null); setEditing(null); setView(v) }
+    const swap = (d: number) => { const v = [...view]; [v[c], v[c + d]] = [v[c + d]!, v[c]!]; change(v) }
+    const hidden = all.map((_, i) => i).filter((i) => !view.includes(i))
+    showMenu(e.clientX, e.clientY, [
+      { label: 'Copy name', run: () => copy(columns[c]!.name, 'Name') }, null,
+      { label: 'Hide column', disabled: view.length === 1, run: () => change(view.filter((_, i) => i !== c)) },
+      { label: 'Move left', disabled: c === 0, run: () => swap(-1) }, { label: 'Move right', disabled: c === view.length - 1, run: () => swap(1) },
+      { label: 'Reset columns', run: () => { change(all.map((_, i) => i)); setWidths(all.map(guess)) } },
+      ...(hidden.length ? [null, ...hidden.slice(0, 20).map((i) => ({ label: `Show ${all[i]!.name || '(no name)'}`, run: () => change([...view, i]) }))] : []),
+    ])
   }
 
   const onKey = (e: KeyboardEvent) => {
@@ -170,6 +207,7 @@ export function Grid({ jobId, result, columns, rowCount: loadedRows, firstRow = 
     else if (e.key === 'PageUp') move(r - page, c, x)
     else if (e.key === 'Home') move(mod ? 0 : r, 0, x)
     else if (e.key === 'End') move(mod ? rowCount : r, columns.length, x)
+    else if (e.key === 'Enter' && x && sel && r < loadedRows) setRecord(r)
     else if (e.key === 'Enter' && !mod && sel) setViewing({ row: r, col: c })
     else if (e.key === 'F2' && sel) startEdit(r, c)
     else if (e.key === 'Delete' && edit && sel) edit.remove(picked(), rowOf)
@@ -183,11 +221,13 @@ export function Grid({ jobId, result, columns, rowCount: loadedRows, firstRow = 
     { label: 'Copy', hint: 'Ctrl+C', run: () => void copySelection(false) },
     { label: 'Copy with column names', hint: 'Ctrl+Shift+C', run: () => void copySelection(true) },
     { label: 'Copy rows', run: () => { if (sel) { setSel({ ...sel, c0: 0, c1: columns.length - 1 }); setTimeout(() => box.current?.focus()) } toast('info', 'Whole rows selected. Press Ctrl+C to copy them.') } },
+    ...(['csv', 'json', 'insert'] as const).map((f) => ({ label: `Copy as ${{ csv: 'CSV', json: 'JSON', insert: 'INSERT statements' }[f]}`, disabled: !sel || (f === 'insert' && !source), run: () => void copyAs(f) })),
     null,
     { label: 'View value', hint: 'Enter', run: () => sel && setViewing({ row: sel.r1, col: sel.c1 }) },
+    { label: 'View row', hint: 'Shift+Enter', disabled: !sel || sel.r1 >= loadedRows, run: () => sel && setRecord(sel.r1) },
     ...(edit && sel ? [null,
-      { label: 'Edit', hint: 'F2', disabled: !!edit.locked(sel.c1), why: `${columns[sel.c1]!.name} ${edit.locked(sel.c1)}`, run: () => startEdit(sel.r1, sel.c1) },
-      { label: 'Set NULL', disabled: !!edit.locked(sel.c1), run: () => picked().forEach((r) => edit.set(r, sel.c1, null, rowOf(r))) },
+      { label: 'Edit', hint: 'F2', disabled: !!edit.locked(view[sel.c1]!), why: `${columns[sel.c1]!.name} ${edit.locked(view[sel.c1]!)}`, run: () => startEdit(sel.r1, sel.c1) },
+      { label: 'Set NULL', disabled: !!edit.locked(view[sel.c1]!), run: () => picked().forEach((r) => edit.set(r, view[sel.c1]!, null, rowOf(r))) },
       { label: 'Duplicate row', run: () => edit.duplicate(sel.r1, rowOf(sel.r1)) },
       { label: sel.r0 === sel.r1 ? 'Delete row' : 'Delete rows', hint: 'Del', danger: true, run: () => edit.remove(picked(), rowOf) },
       { label: 'Undo changes in row', disabled: picked().every((r) => !edit.state(r)), run: () => edit.revert(picked()) }] : []),
@@ -204,7 +244,8 @@ export function Grid({ jobId, result, columns, rowCount: loadedRows, firstRow = 
     return () => removeEventListener('mouseup', up)
   }, [])
 
-  const resize = (i: number, startX: number) => {
+  const resize = (at: number, startX: number) => {
+    const i = view[at]!
     const w = widths[i]!
     const mv = (e: PointerEvent) => setWidths((ws) => ws.map((v, k) => (k === i ? Math.max(40, Math.min(1200, w + e.clientX - startX)) : v)))
     const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up) }
@@ -228,13 +269,13 @@ export function Grid({ jobId, result, columns, rowCount: loadedRows, firstRow = 
             const c = columns[v.index]!, s = sortOf.get(c.name)
             return (
               <div key={v.key} role="columnheader" aria-sort={s ? (s.desc ? 'descending' : 'ascending') : undefined} title={`${c.name}\n${c.type}`}
-                className="absolute top-0 h-full border-r border-line flex items-center font-semibold" style={{ left: v.start + NUM, width: v.size }}>
+                onContextMenu={(e) => columnMenu(e, v.index)} className="absolute top-0 h-full border-r border-line flex items-center font-semibold" style={{ left: v.start + NUM, width: v.size }}>
                 <button className="flex-1 min-w-0 h-full px-2 text-left flex items-center gap-1" tabIndex={-1} disabled={!onSort} onClick={(e) => onSort?.(c.name, e.shiftKey)}>
                   <span className="truncate">{c.name || '(no name)'}</span><span className="text-muted font-normal truncate text-[11px]">{c.type}</span>
                   {s && (s.desc ? <ArrowDown size={12} className="shrink-0 text-accent" /> : <ArrowUp size={12} className="shrink-0 text-accent" />)}
                 </button>
                 <div className="w-1.5 h-full cursor-col-resize hover:bg-accent shrink-0" aria-hidden onPointerDown={(e) => { e.preventDefault(); resize(v.index, e.clientX) }}
-                  onDoubleClick={() => setWidths((ws) => ws.map((x, k) => (k === v.index ? guess(c) : x)))} />
+                  onDoubleClick={() => setWidths((ws) => ws.map((x, k) => (k === view[v.index] ? guess(c) : x)))} />
               </div>
             )
           })}
@@ -268,8 +309,9 @@ export function Grid({ jobId, result, columns, rowCount: loadedRows, firstRow = 
           ))}
         </div>
       </div>
-      {viewing && <CellViewer jobId={jobId} result={result} row={viewing.row} col={viewing.col} column={columns[viewing.col]!} known={viewing.row >= loadedRows || (edit && cell(viewing.row, viewing.col) !== rowOf(viewing.row)?.[viewing.col]) ? cell(viewing.row, viewing.col) : undefined}
-        onSave={edit && !edit.locked(viewing.col) && edit.state(viewing.row) !== 'deleted' ? (t) => edit.set(viewing.row, viewing.col, t, rowOf(viewing.row)) : undefined} onClose={() => { setViewing(null); box.current?.focus() }} />}
+      {viewing && <CellViewer jobId={jobId} result={result} row={viewing.row} col={view[viewing.col]!} column={columns[viewing.col]!} known={viewing.row >= loadedRows || (edit && cell(viewing.row, viewing.col) !== rowOf(viewing.row)?.[view[viewing.col]!]) ? cell(viewing.row, viewing.col) : undefined}
+        onSave={edit && !edit.locked(view[viewing.col]!) && edit.state(viewing.row) !== 'deleted' ? (t) => edit.set(viewing.row, view[viewing.col]!, t, rowOf(viewing.row)) : undefined} onClose={() => { setViewing(null); box.current?.focus() }} />}
+      {record !== null && <RowViewer jobId={jobId} result={result} columns={all} first={record} count={loadedRows} base={firstRow} onClose={() => { setRecord(null); box.current?.focus() }} />}
     </>
   )
 }

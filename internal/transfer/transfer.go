@@ -280,6 +280,17 @@ func (s *Service) Table(c *connection.Conn, path string, st tabledata.Statement,
 			return fail(err)
 		}
 		defer conn.Close()
+		if st.Database != "" {
+			defer connection.Discard(conn) // its database must not reach other work
+			if err := c.Adapter.InitSession(t.ctx, conn, st.Database); err != nil {
+				return fail(err)
+			}
+			if c.ReadOnly() {
+				if err := c.Adapter.SetReadOnly(t.ctx, conn, true); err != nil {
+					return fail(err)
+				}
+			}
+		}
 		id, err := c.Adapter.SessionID(t.ctx, conn)
 		if err != nil {
 			return fail(err)

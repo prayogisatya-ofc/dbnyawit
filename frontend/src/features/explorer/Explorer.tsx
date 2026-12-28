@@ -1,8 +1,8 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ChevronDown, ChevronRight, Database, Eye, Folder, FunctionSquare, Layers, LoaderCircle, Plus, Search, Server, Table2, TriangleAlert, Workflow, type LucideIcon } from 'lucide-react'
+import { ChevronDown, ChevronRight, Database, Eye, Folder, FunctionSquare, Layers, LoaderCircle, Plus, Search, Server, Star, Table2, TriangleAlert, Workflow, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { api, toError, type AppError, type DesignKind, type ObjectKind, type ObjectRef, type Profile } from '../../bindings/api'
-import { connect, copy, deleteProfile, disconnect, duplicateProfile, generateSelect, importInto, lockWrites, newSql, openTable, unlockWrites } from '../../app/actions'
+import { connect, copy, deleteProfile, disconnect, duplicateProfile, generate, importInto, lockWrites, newSql, openMark, sameMark, toggleFavorite, unlockWrites, openTable } from '../../app/actions'
 import { showMenu, type MenuEntry } from '../../components/Menu'
 import { envLabel, set, useApp } from '../../stores/app'
 import { openTool, showError } from '../../stores/ui'
@@ -14,6 +14,7 @@ interface Node {
 interface Children { nodes?: Node[]; loading?: boolean; error?: AppError; stale?: boolean }
 type Row = { node: Node; depth: number; leaf?: boolean; text?: undefined } | { text: string; tone: 'muted' | 'error'; depth: number; key: string; node?: undefined }
 
+const FAV = 'group:*favourites'
 const FOLDERS: [ObjectKind, string][] = [['table', 'Tables'], ['view', 'Views'], ['procedure', 'Procedures'], ['function', 'Functions']]
 const ICON: Record<ObjectKind, LucideIcon> = { table: Table2, view: Eye, procedure: Workflow, function: FunctionSquare }
 
@@ -45,6 +46,7 @@ const DOT = { connected: 'bg-ok', connecting: 'bg-warn', error: 'bg-danger', dis
 export function Explorer() {
   const profiles = useApp((s) => s.profiles)
   const conns = useApp((s) => s.conns)
+  const favorites = useApp((s) => s.settings.favorites)
   const versions = useApp((s) => s.metadataVersion)
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [kids, setKids] = useState<Record<string, Children>>({})
@@ -106,6 +108,14 @@ export function Explorer() {
       if (c?.nodes?.length === 0 && !c.error) out.push({ key: n.key + '0', text: 'Empty', tone: 'muted', depth: depth + 1 })
       c?.nodes?.forEach((x) => add(x, depth + 1, inHit || (own && n.kind !== 'profile')))
     }
+    const marks = favorites.flatMap((m, i): Node[] => {
+      const p = profiles.find((x) => x.id === m.profileId)
+      return p && m.ref.name.toLowerCase().includes(q) ? [{ key: `${FAV}/${i}`, label: m.ref.name, icon: ICON[m.ref.kind], kind: 'object', profile: p, ref: m.ref, title: `${p.name}: ${[m.ref.database, m.ref.schema, m.ref.name].filter(Boolean).join('.')}` }] : []
+    })
+    if (marks.length) {
+      out.push({ node: { key: FAV, label: 'Favourites', icon: Star, kind: 'group' }, depth: 0 })
+      if (open[FAV] !== false) marks.forEach((node) => out.push({ node, depth: 1, leaf: true }))
+    }
     const groups = [...new Set(profiles.map((p) => p.group))].sort()
     for (const g of groups) {
       const mine = profileNodes.filter((n) => n.profile!.group === g)
@@ -116,12 +126,13 @@ export function Explorer() {
       if (open[key] !== false) mine.forEach((n) => add(n, 1))
     }
     return out
-  }, [profiles, profileNodes, kids, open, filter])
+  }, [profiles, profileNodes, kids, open, filter, favorites])
 
   const virt = useVirtualizer({ count: rows.length, getScrollElement: () => box.current, estimateSize: () => 24, overscan: 15 })
 
   const activate = (n: Node) => {
-    if (n.ref) openTable(n.profile!.id, n.ref, n.ref.kind === 'table' || n.ref.kind === 'view' ? 'data' : 'ddl')
+    if (n.ref && n.key.startsWith(FAV)) void openMark({ profileId: n.profile!.id, ref: n.ref })
+    else if (n.ref) openTable(n.profile!.id, n.ref, n.ref.kind === 'table' || n.ref.kind === 'view' ? 'data' : 'ddl')
     else void toggle(n, n.kind === 'group' ? open[n.key] === false : undefined)
   }
 
@@ -135,8 +146,10 @@ export function Explorer() {
       return [
         ...(data ? [{ label: 'Open data', run: () => openTable(p.id, ref) }, { label: 'Structure', run: () => openTable(p.id, ref, 'structure') }] : []),
         { label: 'Show definition', run: () => openTable(p.id, ref, 'ddl') },
-        ...(data ? [{ label: 'Generate SELECT', run: () => generateSelect(p.id, ref) }] : []),
-        null, { label: 'Copy name', run: () => copy(ref.name, 'Name') },
+        ...(data ? [{ label: 'Generate SELECT', run: () => generate(p.id, ref, 'select') }] : []),
+        ...(ref.kind === 'table' ? (['insert', 'update', 'delete'] as const).map((v) => ({ label: `Generate ${v.toUpperCase()}`, run: () => generate(p.id, ref, v) })) : []),
+        null, { label: favorites.some((m) => sameMark(m, { profileId: p.id, ref })) ? 'Remove from favourites' : 'Add to favourites', run: () => toggleFavorite({ profileId: p.id, ref }) },
+        { label: 'Copy name', run: () => copy(ref.name, 'Name') },
         ...(ref.kind === 'table' ? [null, { label: 'Import data…', run: () => importInto(p.id, ref) }, { label: 'Rename table…', run: design('rename-table', ref) }, { label: 'Empty table…', danger: true, run: design('truncate-table', ref) }, { label: 'Drop table…', danger: true, run: design('drop-table', ref) }] : []),
       ]
     }
@@ -172,7 +185,7 @@ export function Explorer() {
     else if (e.key === 'ArrowLeft') {
       if (open[n.key] && !r.leaf) void toggle(n, false)
       else { let k = i - 1; while (k >= 0 && rows[k]!.depth >= r.depth) k--; go(k, -1) }
-    } else if (e.key === 'F5' && n.kind !== 'group') void load(n.kind === 'object' ? { ...n, key: n.key.slice(0, n.key.lastIndexOf('/')), kind: 'folder', database: n.ref!.database, schema: n.ref!.schema, objects: n.ref!.kind } : n, true)
+    } else if (e.key === 'F5' && n.kind !== 'group' && !n.key.startsWith(FAV)) void load(n.kind === 'object' ? { ...n, key: n.key.slice(0, n.key.lastIndexOf('/')), kind: 'folder', database: n.ref!.database, schema: n.ref!.schema, objects: n.ref!.kind } : n, true)
     else if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') { const b = box.current!.getBoundingClientRect(); showMenu(b.left + 40, b.top + (virt.getVirtualItems().find((v) => v.index === i)?.start ?? 0) - box.current!.scrollTop + 24, menuFor(n)) }
     else return
     e.preventDefault()

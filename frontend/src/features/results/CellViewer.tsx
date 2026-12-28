@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, type Cell, type FullCell, type ResultColumn } from '../../bindings/api'
 import { copy } from '../../app/actions'
 import { Modal } from '../../components/Overlay'
-import { showError } from '../../stores/ui'
+import { showError, toast } from '../../stores/ui'
 import { bytes, prettyJson } from './cells'
 
 interface Props {
@@ -27,6 +27,8 @@ export function CellViewer({ jobId, result, row, col, column, onClose, known, on
       {json && draft === null && <button className="btn mr-auto" aria-pressed={pretty} onClick={() => setPretty(!pretty)}>{pretty ? 'Show original' : 'Format JSON'}</button>}
       {draft === null ? <>
         {onSave && <button className="btn" disabled={!v?.complete} onClick={() => setDraft(v!.text)}>Edit</button>}
+        {onSave && <button className="btn" onClick={() => void api.loadValue(column.kind === 'binary').then((t) => { if (t !== null) { onSave(t); onClose() } }, showError)}>Load from file…</button>}
+        {known === undefined && <button className="btn" disabled={!v || v.null || !v.complete} onClick={() => void api.saveCell(jobId, result, row, col).then((p) => { if (p) toast('info', `Value saved to ${p}`) }, showError)}>Save to file…</button>}
         <button className="btn" disabled={!v} onClick={() => copy(v!.null ? 'NULL' : v!.text, 'Value')}>Copy value</button>
         <button className="btn btn-primary" data-autofocus onClick={onClose}>Close</button>
       </> : <>

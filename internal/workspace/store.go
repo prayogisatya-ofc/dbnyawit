@@ -176,11 +176,20 @@ type Settings struct {
 	WindowWidth    int     `json:"windowWidth"`
 	WindowHeight   int     `json:"windowHeight"`
 	Maximised      bool    `json:"maximised"`
+	// Favorites and RecentObjects name database objects; newest first.
+	Favorites     []Mark            `json:"favorites"`
+	RecentObjects []Mark            `json:"recentObjects"`
+	Shortcuts     map[string]string `json:"shortcuts"` // action to keys, only changed ones
+}
+
+type Mark struct {
+	ProfileID string           `json:"profileId"`
+	Ref       domain.ObjectRef `json:"ref"`
 }
 
 func Defaults() Settings {
 	return Settings{Theme: "system", FontSize: 13, EditorFontSize: 13, TabSize: 4, PageSize: 200, RowCap: 1000, HistoryDays: 30,
-		ExplorerWidth: 270, EditorRatio: 0.45, WindowWidth: 1280, WindowHeight: 800}
+		ExplorerWidth: 270, EditorRatio: 0.45, WindowWidth: 1280, WindowHeight: 800, Favorites: []Mark{}, RecentObjects: []Mark{}, Shortcuts: map[string]string{}}
 }
 
 func clamp[T int | float64](v *T, lo, hi T) { *v = max(lo, min(hi, *v)) }
@@ -199,6 +208,16 @@ func (c *Settings) normalize() {
 	clamp(&c.EditorRatio, 0.15, 0.85)
 	clamp(&c.WindowWidth, 1024, 10000)
 	clamp(&c.WindowHeight, 700, 10000)
+	list := func(m []Mark, n int) []Mark {
+		if m == nil {
+			return []Mark{}
+		}
+		return m[:min(len(m), n)]
+	}
+	c.Favorites, c.RecentObjects = list(c.Favorites, 200), list(c.RecentObjects, 20)
+	if c.Shortcuts == nil {
+		c.Shortcuts = map[string]string{}
+	}
 }
 
 func (s *Store) Settings() (Settings, error) {

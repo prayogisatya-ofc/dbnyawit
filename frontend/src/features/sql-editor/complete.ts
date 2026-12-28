@@ -1,4 +1,4 @@
-import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete'
+import { snippetCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { api, type DbObject, type Engine } from '../../bindings/api'
 
 export interface Scope { profileId: string; database: string; engine: Engine; live: boolean }
@@ -19,12 +19,29 @@ export function quoteIfNeeded(name: string, engine: Engine): string {
   return engine === 'sqlserver' ? `[${name.replace(/]/g, ']]')}]` : `\`${name.replace(/`/g, '``')}\``
 }
 
-/** Suggests tables and columns. Everything comes from the metadata cache; failures give no suggestions. */
+const snip = (label: string, detail: string, text: string) => snippetCompletion(text, { label, detail, type: 'text', boost: -1 })
+const COMMON = [
+  snip('sel', 'SELECT … WHERE', 'SELECT ${columns}\nFROM ${table}\nWHERE ${condition};'),
+  snip('selj', 'SELECT … JOIN', 'SELECT ${columns}\nFROM ${table} a\nJOIN ${other} b ON b.${key} = a.${key};'),
+  snip('grp', 'SELECT … GROUP BY', 'SELECT ${column}, COUNT(*) AS total\nFROM ${table}\nGROUP BY ${column}\nORDER BY total DESC;'),
+  snip('ins', 'INSERT', 'INSERT INTO ${table} (${columns})\nVALUES (${values});'),
+  snip('upd', 'UPDATE', 'UPDATE ${table}\nSET ${column} = ${value}\nWHERE ${condition};'),
+  snip('del', 'DELETE', 'DELETE FROM ${table}\nWHERE ${condition};'),
+  snip('cse', 'CASE', 'CASE WHEN ${condition} THEN ${value} ELSE ${other} END'),
+  snip('cte', 'WITH … SELECT', 'WITH ${name} AS (\n    ${query}\n)\nSELECT *\nFROM ${name};'),
+]
+export const SNIPPETS: Record<'mysql' | 'tsql', Completion[]> = {
+  mysql: [...COMMON, snip('proc', 'procedure', 'DELIMITER $$\nCREATE PROCEDURE ${name}()\nBEGIN\n    ${body}\nEND$$\nDELIMITER ;')],
+  tsql: [...COMMON, snip('proc', 'procedure', 'CREATE PROCEDURE ${name}\nAS\nBEGIN\n    SET NOCOUNT ON;\n    ${body}\nEND\nGO'), snip('tryc', 'TRY … CATCH', 'BEGIN TRY\n    ${body}\nEND TRY\nBEGIN CATCH\n    THROW;\nEND CATCH;')],
+}
+
+/** Suggests snippets, tables and columns. Everything comes from the metadata cache; failures give no suggestions. */
 export function completer(scope: () => Scope) {
   return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
     const s = scope()
-    if (!s.live) return null
     const word = ctx.matchBefore(/[\w$@#]*/)!
+    const snippets = SNIPPETS[s.engine === 'sqlserver' ? 'tsql' : 'mysql']
+    if (!s.live) return word.from === word.to && !ctx.explicit ? null : { from: word.from, options: snippets, validFor: /^[\w$@#]*$/ }
     if (word.from === word.to && !ctx.explicit && ctx.state.sliceDoc(word.from - 1, word.from) !== '.') return null
     const ms = s.engine === 'sqlserver'
     const around = ctx.state.sliceDoc(Math.max(0, ctx.pos - 8000), Math.min(ctx.state.doc.length, ctx.pos + 8000))
@@ -49,7 +66,7 @@ export function completer(scope: () => Scope) {
     } else {
       const cols = (await Promise.all(used.slice(0, 8).map(columns))).flat()
       const seen = new Set<string>()
-      options = [...cols.filter((c) => !seen.has(c.label) && seen.add(c.label)), ...await objects(s.database, ms ? 'dbo' : '')]
+      options = [...cols.filter((c) => !seen.has(c.label) && seen.add(c.label)), ...await objects(s.database, ms ? 'dbo' : ''), ...snippets]
     }
     if (ctx.aborted || !options.length) return null
     return { from: word.from, options, validFor: /^[\w$@#]*$/ }

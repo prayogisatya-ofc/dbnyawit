@@ -70,3 +70,6 @@
 .cm-editor .cm-errorLine { background: color-mix(in srgb, var(--danger) 16%, transparent); }
 .cm-tooltip { background: var(--panel) !important; border: 1px solid var(--line) !important; color: var(--fg); }
 .cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--selected) !important; color: var(--fg) !important; }
+/* Notices must not cover the buttons of an open window. */
+body:has([aria-modal=true]) .toasts { inset: 4px auto auto 4px; }
+body:has([aria-modal=true]) .toasts > :not(:last-child) { display: none; }

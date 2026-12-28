@@ -10,7 +10,7 @@ import { duration } from '../results/cells'
 export const blank: Profile = {
   id: '', name: '', group: '', engine: 'mysql', host: 'localhost', port: 3306, database: '', user: 'root', savePassword: false, environment: 'development',
   environmentName: '', color: '', readOnly: false, tlsMode: 'verify', tlsCompat: '', tlsCaFile: '', tlsServerName: '', connectTimeout: 10, queryTimeout: 0, maxConns: 5, lastUsed: '',
-  sshHost: '', sshPort: 22, sshUser: '', sshAuth: 'password', sshKeyFile: '',
+  instance: '', sshHost: '', sshPort: 22, sshUser: '', sshAuth: 'password', sshKeyFile: '',
 }
 const PORTS: Record<Engine, number> = { mysql: 3306, mariadb: 3306, sqlserver: 1433 }
 const COLORS = ['', '#2563eb', '#16794b', '#a85a0a', '#b42318', '#7c3aed', '#0e7490']
@@ -23,7 +23,11 @@ export function validate(p: Profile): Errors {
   const int = (v: number, lo: number, hi: number) => Number.isInteger(v) && v >= lo && v <= hi
   if (!p.name.trim()) e.name = 'Enter a name'
   if (!p.host.trim()) e.host = 'Enter a host name or address'
-  else if (/[\s/?#@\\]/.test(p.host.trim())) e.host = 'Only a host name or address, without port or instance'
+  else if (/[\s/?#@\\]/.test(p.host.trim())) e.host = 'Only a host name or address, without port or instance name'
+  if (p.engine === 'sqlserver' && p.instance.trim()) {
+    if (!/^[\w$#]{1,16}$/.test(p.instance.trim())) e.instance = 'Only the instance name'
+    else if (p.sshHost.trim()) e.instance = 'Not available through SSH. Use the port of the instance.'
+  }
   if (!int(p.port, 1, 65535)) e.port = '1 to 65535'
   if (!p.user) e.user = 'Enter a user name'
   if (!int(p.connectTimeout, 1, 300)) e.connectTimeout = '1 to 300 seconds'
@@ -98,7 +102,7 @@ export function ConnectionDialog({ initial }: { initial: Partial<Profile> }) {
       setBusy('')
     }
   }
-  const text = (k: 'name' | 'host' | 'user' | 'database' | 'group' | 'tlsServerName' | 'tlsCaFile' | 'environmentName' | 'sshHost' | 'sshUser' | 'sshKeyFile') =>
+  const text = (k: 'name' | 'host' | 'instance' | 'user' | 'database' | 'group' | 'tlsServerName' | 'tlsCaFile' | 'environmentName' | 'sshHost' | 'sshUser' | 'sshKeyFile') =>
     ({ className: 'field', value: p[k], 'aria-invalid': !!errors[k], spellCheck: false, autoComplete: 'off', onChange: (e: { target: { value: string } }) => edit({ [k]: e.target.value }) })
   const num = (k: 'port' | 'sshPort' | 'connectTimeout' | 'queryTimeout' | 'maxConns') =>
     ({ className: 'field', inputMode: 'numeric' as const, value: Number.isNaN(p[k]) ? '' : p[k], 'aria-invalid': !!errors[k], onChange: (e: { target: { value: string } }) => edit({ [k]: /^\d+$/.test(e.target.value) ? Number(e.target.value) : NaN }) })
@@ -123,6 +127,7 @@ export function ConnectionDialog({ initial }: { initial: Partial<Profile> }) {
               <option value="mysql">MySQL</option><option value="mariadb">MariaDB</option><option value="sqlserver">SQL Server</option></select></Field>
           <Field label="Host" error={errors.host} className="col-span-4"><input {...text('host')} /></Field>
           <Field label="Port" error={errors.port} className="col-span-2"><input {...num('port')} /></Field>
+          {mssql && <Field label="Named instance" error={errors.instance} className="col-span-6" hint="Leave empty to use the port. With a name, the SQL Server Browser service on UDP port 1434 is asked for the port."><input {...text('instance')} placeholder="(optional) SQLEXPRESS" /></Field>}
           <Field label="User" error={errors.user} className="col-span-3" hint={mssql ? 'SQL Server authentication' : undefined}><input {...text('user')} /></Field>
           <Field label="Password" className="col-span-3"><input className="field" type="password" autoComplete="new-password" value={password ?? ''} placeholder={editing && initial.savePassword ? '(saved)' : ''} onChange={(e) => { setPassword(e.target.value); setResult(null) }} /></Field>
           <div className="col-span-6 -mt-1">

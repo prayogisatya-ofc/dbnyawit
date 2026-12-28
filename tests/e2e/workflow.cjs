@@ -439,6 +439,89 @@ module.exports = (engine) => {
     await page.keyboard.press('Escape')
   })
 
+  step('copies as CSV, JSON and INSERT, shows a row, arranges columns', async () => {
+    await run("SELECT 1 AS id, 'it''s' AS name, 9007199254740993 AS big, NULL AS nothing")
+    await cell(h, "it's").click()
+    const menu = async (name) => { await cell(h, "it's").click({ button: 'right' }); await page.getByRole('menuitem', { name }).click() }
+    const clip = () => page.evaluate(() => window.runtime.ClipboardGetText()).then((t) => t.replace(/\r\n/g, '\n')) // clipboards differ in line endings
+    await page.keyboard.press('Control+a')
+    for (const [name, want] of [
+      ['Copy as CSV', "id,name,big,nothing\n1,it's,9007199254740993,\n"],
+      ['Copy as INSERT statements', ms ? "INSERT INTO table_name ([id], [name], [big], [nothing]) VALUES\n(1, N'it''s', 9007199254740993, NULL);\nGO\n" : "INSERT INTO table_name (`id`, `name`, `big`, `nothing`) VALUES\n(1, 'it''s', 9007199254740993, NULL);\n"],
+    ]) {
+      await menu(name)
+      let got
+      for (let i = 0; i < 30 && got !== want; i++) { got = await clip(); await page.waitForTimeout(50) }
+      assert.equal(got, want)
+    }
+    await menu('View row')
+    await page.getByRole('dialog', { name: 'Row 1' }).getByText('9007199254740993').waitFor()
+    await page.keyboard.press('Escape')
+    const heads = () => page.getByRole('columnheader').allInnerTexts().then((x) => x.map((t) => t.split('\n')[0]).join())
+    await page.getByRole('columnheader', { name: /^name/ }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Move left' }).click()
+    assert.match(await heads(), /^name,id,big,nothing/)
+    await page.getByRole('columnheader', { name: /^id/ }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Hide column' }).click()
+    assert.match(await heads(), /^name,big,nothing/)
+    await cell(h, '9007199254740993').dblclick()
+    await page.getByRole('dialog', { name: 'big' }).getByText('9007199254740993').waitFor()
+    await page.keyboard.press('Escape')
+  })
+
+  step('exports every row of a partial result, and values to files', async () => {
+    await run(ms ? 'SELECT TOP (3000) ROW_NUMBER() OVER (ORDER BY a.object_id) AS n, 0x00FF AS b FROM sys.all_objects a CROSS JOIN sys.all_objects b' : "SELECT a.id, x'00FF' AS b FROM customers a JOIN customers c ON c.id <= 3")
+    await page.getByText(/^Partial: stopped at/).waitFor()
+    const f = path.join(h.data, 'every.csv')
+    h.answer(f)
+    await page.getByRole('button', { name: 'Export…' }).and(page.locator(':visible')).click()
+    await page.getByLabel(/^Every row/).check()
+    await page.getByRole('button', { name: 'Choose file…' }).click()
+    await page.getByText(/Exported 3[.,]000 rows/).waitFor()
+    assert.equal(fs.readFileSync(f, 'utf8').split('\r\n').length, 3002)
+    const b = path.join(h.data, 'value.bin')
+    h.answer(b)
+    await cell(h, '0x00FF').first().dblclick()
+    await page.getByRole('button', { name: 'Save to file…' }).click()
+    await page.getByText(`Value saved to ${b}`).waitFor()
+    assert.equal(fs.readFileSync(b).toString('hex'), '00ff')
+    await page.keyboard.press('Escape')
+  })
+
+  step('finds objects, keeps favourites and changes a shortcut', async () => {
+    await page.keyboard.press('Control+Shift+P')
+    await page.getByRole('combobox', { name: 'Search commands' }).fill('log_li')
+    await page.getByRole('option', { name: /^log_lines/ }).first().waitFor()
+    await page.keyboard.press('Enter')
+    await page.getByRole('tab', { name: /^log_lines/ }).waitFor()
+    await page.keyboard.press('Control+w')
+    await item(h, 'log_lines').first().click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Add to favourites' }).click()
+    await item(h, 'Favourites').waitFor()
+    await item(h, 'log_lines').first().click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Remove from favourites' }).click()
+    await item(h, 'Favourites').waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'View', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click()
+    const keys = page.getByRole('button', { name: 'Keys for All commands, tables and saved queries' })
+    await keys.click()
+    await page.keyboard.press('Control+s')
+    await page.getByText('Ctrl+S already means: Save').waitFor()
+    await page.keyboard.press('Control+k')
+    await keys.getByText('Ctrl+K').waitFor()
+    await h.shot(`${engine}-shortcuts`)
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click()
+    await page.keyboard.press('Control+k')
+    await page.getByRole('combobox', { name: 'Search commands' }).waitFor()
+    await page.keyboard.press('Escape')
+    await item(h, 'customers').first().click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Generate UPDATE' }).click()
+    await page.locator('.cm-content:visible').getByText(/= NULL/).first().waitFor()
+    await page.keyboard.press('Control+w')
+    const d = page.getByRole('dialog', { name: /Save changes/ })
+    if (await d.isVisible()) await d.getByRole('button', { name: "Don't save" }).click()
+  })
+
   step('diagram shows declared foreign keys and exports a picture', async () => {
     const f = path.join(h.data, 'shop.svg')
     h.answer(f)
@@ -446,7 +529,7 @@ module.exports = (engine) => {
     await page.getByRole('menuitem', { name: 'Diagram…' }).click()
     const d = page.getByRole('dialog', { name: /^Diagram of/ })
     await d.locator('[data-table=customers]').waitFor()
-    await d.getByText(/[1-9]\d* foreign keys/).waitFor()
+    await d.getByText(/foreign keys: [1-9]/).waitFor()
     await h.shot(`${engine}-diagram`)
     await d.getByRole('button', { name: 'Export SVG…' }).click()
     await page.getByText(`Diagram saved to ${f}`).waitFor()

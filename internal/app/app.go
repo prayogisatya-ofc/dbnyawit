@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -380,10 +381,14 @@ func (a *App) Definition(id string, ref domain.ObjectRef) (metadata.Definition, 
 	return wrap(a.meta.Definition(context.Background(), id, ref))
 }
 
-func (a *App) SelectTemplate(id string, ref domain.ObjectRef) (string, error) {
+// Template drafts a select, insert, update or delete statement.
+func (a *App) Template(id string, ref domain.ObjectRef, verb string) (string, error) {
 	c, st, err := a.table(id, ref)
 	if err != nil {
 		return "", err
+	}
+	if verb != "select" {
+		return wrap(tabledata.ChangeTemplate(c.Adapter, st, verb))
 	}
 	return wrap(tabledata.SelectTemplate(c.Adapter, st, 100))
 }
@@ -487,6 +492,15 @@ func (a *App) CountRows(tabID, profileID string, r tabledata.Request) (execution
 }
 
 // ---- server information ----
+
+// FindObjects searches object names; database limits SQL Server to one database.
+func (a *App) FindObjects(profileID, database, text string) ([]domain.ObjectRef, error) {
+	c, err := a.mgr.Get(profileID)
+	if err != nil {
+		return nil, domain.AsError(err)
+	}
+	return wrap(admin.Find(context.Background(), c, database, text))
+}
 
 func (a *App) ServerSessions(profileID string) (admin.Table, error) {
 	c, err := a.mgr.Get(profileID)
@@ -656,6 +670,170 @@ func (a *App) ExportTable(profileID string, r tabledata.Request, o transfer.Opti
 	}
 	s, err := a.xfer.Table(c, path, q, r.Ref.String(), o, g)
 	return wrap(&s, err)
+}
+
+// ExportQuery runs the reading statement behind a result again, on a separate
+// connection, and streams every row.
+func (a *App) ExportQuery(profileID, database string, r ExportResult) (*transfer.Status, error) {
+	c, err := a.mgr.Get(profileID)
+	if err != nil {
+		return nil, domain.AsError(err)
+	}
+	j, err := a.exec.Job(r.JobID)
+	if err != nil {
+		return nil, domain.AsError(err)
+	}
+	q, err := j.Query(r.Result)
+	if err != nil {
+		return nil, domain.AsError(err)
+	}
+	if j.Snapshot().ProfileID != profileID || r.CSV.Format == "sql" || database == "" {
+		return nil, domain.NewError(domain.CodeValidation, "This result cannot be exported that way")
+	}
+	path, err := a.exportPath(r.Name, r.CSV)
+	if err != nil || path == "" {
+		return nil, plain(err)
+	}
+	s, err := a.xfer.Table(c, path, tabledata.Statement{SQL: q, Database: database}, r.Name, r.CSV, nil)
+	return wrap(&s, err)
+}
+
+// CopyRequest selects a block of loaded cells.
+type CopyRequest struct {
+	JobID     string            `json:"jobId"`
+	Result    int               `json:"result"`
+	From      int               `json:"from"`
+	To        int               `json:"to"`
+	Columns   []int             `json:"columns"`
+	Format    string            `json:"format"` // csv, json, insert
+	ProfileID string            `json:"profileId"`
+	Ref       *domain.ObjectRef `json:"ref"` // the table, when known
+}
+
+// CopyRows returns loaded cells as text for the clipboard.
+func (a *App) CopyRows(r CopyRequest) (string, error) {
+	j, err := a.exec.Job(r.JobID)
+	if err != nil {
+		return "", domain.AsError(err)
+	}
+	cols, rows, err := j.Rows(r.Result)
+	if err != nil {
+		return "", domain.AsError(err)
+	}
+	if r.From < 0 || r.To >= len(rows) || r.From > r.To || len(r.Columns) == 0 || (r.To-r.From+1)*len(r.Columns) > 100_000 {
+		return "", domain.NewError(domain.CodeValidation, "Select 1 to 100,000 cells")
+	}
+	use := make([]domain.ResultColumn, len(r.Columns))
+	for i, k := range r.Columns {
+		if k < 0 || k >= len(cols) {
+			return "", domain.NewError(domain.CodeValidation, "Unknown column")
+		}
+		use[i] = cols[k]
+	}
+	out := make([][]domain.Cell, 0, r.To-r.From+1)
+	for _, row := range rows[r.From : r.To+1] {
+		line := make([]domain.Cell, len(use))
+		for i, k := range r.Columns {
+			line[i] = row[k]
+		}
+		out = append(out, line)
+	}
+	var t *transfer.Target
+	if r.Format == "insert" {
+		c, err := a.mgr.Get(r.ProfileID)
+		if err != nil {
+			return "", domain.AsError(err)
+		}
+		t = &transfer.Target{TSQL: c.Profile.Engine.Dialect() == domain.DialectTSQL, Quote: c.Adapter.QuoteIdentifier, Name: "table_name"}
+		known := map[string]domain.Column{}
+		if r.Ref != nil {
+			if t.Name, err = c.Adapter.QuoteRef(*r.Ref); err != nil {
+				return "", domain.AsError(err)
+			}
+			_, st, err := a.table(r.ProfileID, *r.Ref)
+			if err != nil {
+				return "", err
+			}
+			for _, x := range st.Columns {
+				known[x.Name] = x
+			}
+		}
+		for _, x := range use {
+			col, ok := known[x.Name]
+			if !ok {
+				col = domain.Column{Name: x.Name, Kind: x.Kind}
+				if col.Kind == domain.KindUnknown {
+					col.Kind = domain.KindText // unknown kinds are not writable and would be left out
+				}
+			}
+			t.Columns = append(t.Columns, col)
+		}
+	}
+	return wrap(transfer.Copy(use, out, r.Format, t))
+}
+
+// SaveCell writes one loaded value to a file: bytes for binary columns, UTF-8
+// text for the others. An empty path means the dialog was cancelled.
+func (a *App) SaveCell(jobID string, result, row, col int) (string, error) {
+	j, err := a.exec.Job(jobID)
+	if err != nil {
+		return "", domain.AsError(err)
+	}
+	cols, _, err := j.Rows(result)
+	if err != nil {
+		return "", domain.AsError(err)
+	}
+	v, err := j.Cell(result, row, col)
+	if err != nil {
+		return "", domain.AsError(err)
+	}
+	if v.Null || v.Truncated {
+		return "", domain.NewError(domain.CodeUnsupported, "Only a value that was loaded completely can be saved")
+	}
+	data, ext := []byte(v.Text), "txt"
+	if cols[col].Kind == domain.KindBinary {
+		if data, err = hex.DecodeString(strings.TrimPrefix(v.Text, "0x")); err != nil {
+			return "", domain.AsError(err)
+		}
+		ext = "bin"
+	}
+	p, err := a.host.SaveFile("Save value", safeName(cols[col].Name)+"."+ext, "*", "All files")
+	if err != nil || p == "" {
+		return "", plain(err)
+	}
+	return wrap(p, sqlfile.WriteAtomic(p, func(f *os.File) error { _, err := f.Write(data); return err }))
+}
+
+// MaxValueFile bounds files that become one cell.
+const MaxValueFile = 4 << 20
+
+// LoadValue reads a file chosen by the user as a cell value; nil when the
+// dialog was cancelled.
+func (a *App) LoadValue(binary bool) (*string, error) {
+	p, err := a.host.OpenFile("Load value from file", "*", "All files")
+	if err != nil || p == "" {
+		return nil, plain(err)
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		return nil, domain.AsError(err)
+	}
+	if st.Size() > MaxValueFile {
+		return nil, domain.NewError(domain.CodeUnsupported, "Values are loaded from files up to 4 MiB")
+	}
+	if !binary {
+		f, err := sqlfile.Open(p, "")
+		if err != nil {
+			return nil, domain.AsError(err)
+		}
+		return &f.Text, nil
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return nil, domain.AsError(err)
+	}
+	x := "0x" + strings.ToUpper(hex.EncodeToString(b))
+	return &x, nil
 }
 
 func (a *App) CancelTransfer(id string) { a.xfer.Cancel(id) }

@@ -139,7 +139,7 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
       <div className="flex-1 min-h-0 relative">
         {active && shown?.error && <div className="p-4"><p className="text-danger whitespace-pre-line select-text">{errorText(shown.error)}</p><button className="btn mt-3" onClick={() => browse(tab.id)}>Try again</button></div>}
         {active && r && shown && !shown.error && (r.rowCount + edits.added.length > 0
-          ? <Grid key={job!.id} jobId={job!.id} result={0} columns={r.columns} rowCount={r.rowCount} firstRow={start} sorts={request.sorts} onSort={sort} onSelection={setRows} edit={edit} />
+          ? <Grid key={job!.id} jobId={job!.id} result={0} columns={r.columns} rowCount={r.rowCount} firstRow={start} sorts={request.sorts} onSort={sort} onSelection={setRows} edit={edit} layout={tab.id} source={{ profileId: tab.profileId, ref: tab.ref }} />
           : <p className="p-4 text-muted">{request.filters.length ? 'No rows match the filter.' : request.page ? 'There are no more rows.' : 'This table is empty.'}</p>)}
         {isBusy(job) && <p className="p-4 text-muted">Loading… <Elapsed job={job!} /></p>}
       </div>

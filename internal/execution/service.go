@@ -450,6 +450,9 @@ func (s *Service) runScript(j *Job, c *connection.Conn, ses *session, units []un
 		return
 	}
 
+	if u := units[0]; len(units) == 1 && u.Repeat == 1 && u.info.Class == sqlscript.Read && u.info.Single {
+		j.reader = u.Text
+	}
 	ctx, kill, stop := s.runCtx(j, c, ses.SessionID)
 	defer stop()
 	var first *domain.Error

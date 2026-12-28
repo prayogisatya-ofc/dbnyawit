@@ -77,7 +77,7 @@ export function DialogHost() {
 export function Toasts() {
   const toasts = useUi((s) => s.toasts)
   return (
-    <div className="fixed right-3 bottom-9 z-[60] flex flex-col gap-2 w-96" role="status" aria-live="polite">
+    <div className="toasts fixed right-3 bottom-9 z-[60] flex flex-col gap-2 w-96" role="status" aria-live="polite">
       {toasts.map((t) => (
         <div key={t.id} className="flex gap-2.5 p-3 bg-panel border border-line rounded-md shadow-sm">
           {t.severity === 'info' ? <Info size={16} className="text-accent shrink-0 mt-0.5" /> : <AlertTriangle size={16} className={`shrink-0 mt-0.5 ${t.severity === 'error' ? 'text-danger' : 'text-warn'}`} />}

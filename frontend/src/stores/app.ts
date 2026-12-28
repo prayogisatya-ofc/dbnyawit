@@ -27,7 +27,7 @@ export interface AppState {
 
 export const defaults: Settings = {
   theme: 'system', fontSize: 13, editorFontSize: 13, tabSize: 4, pageSize: 200, rowCap: 1000, historySql: false, historyDays: 30,
-  restoreTabs: false, explorerWidth: 270, editorRatio: 0.45, windowWidth: 1280, windowHeight: 800, maximised: false,
+  restoreTabs: false, explorerWidth: 270, editorRatio: 0.45, windowWidth: 1280, windowHeight: 800, maximised: false, favorites: [], recentObjects: [], shortcuts: {},
 }
 
 export const useApp = create<AppState>(() => ({

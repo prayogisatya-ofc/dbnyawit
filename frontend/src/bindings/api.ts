@@ -8,7 +8,7 @@ export type Kind = 'integer' | 'decimal' | 'float' | 'bool' | 'text' | 'json' | 
 export type ObjectKind = 'table' | 'view' | 'procedure' | 'function'
 
 export interface Profile {
-  id: string; name: string; group: string; engine: Engine; host: string; port: number; database: string; user: string
+  id: string; name: string; group: string; engine: Engine; host: string; instance: string; port: number; database: string; user: string
   savePassword: boolean; environment: Environment; environmentName: string; color: string; readOnly: boolean
   tlsMode: 'verify' | 'insecure' | 'disabled'; tlsCompat: '' | 'rsa' | 'tls10'; tlsCaFile: string; tlsServerName: string
   connectTimeout: number; queryTimeout: number; maxConns: number; lastUsed: string
@@ -42,7 +42,7 @@ export interface Structure { ref: ObjectRef; columns: Column[]; indexes: Index[]
 /** null is SQL NULL, a string is the whole value, an object is a shortened value. */
 export type Cell = null | string | { p: string; n: number }
 export interface ResultColumn { name: string; type: string; kind: Kind }
-export interface ResultInfo { columns: ResultColumn[]; rowCount: number; truncated: string; unit: number }
+export interface ResultInfo { columns: ResultColumn[]; rowCount: number; truncated: string; unit: number; rerun: boolean }
 export interface Message { severity: 'info' | 'warning' | 'error'; text: string; code?: number; line?: number; unit: number }
 export type JobState = 'queued' | 'running' | 'streaming' | 'cancel-requested' | 'completed' | 'failed' | 'cancelled' | 'unknown-outcome'
 export interface SessionInfo {
@@ -93,7 +93,9 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark'; fontSize: number; editorFontSize: number; tabSize: number; pageSize: number; rowCap: number
   historySql: boolean; historyDays: number; restoreTabs: boolean; explorerWidth: number; editorRatio: number
   windowWidth: number; windowHeight: number; maximised: boolean
+  favorites: Mark[]; recentObjects: Mark[]; shortcuts: Record<string, string>
 }
+export interface Mark { profileId: string; ref: ObjectRef }
 export interface HistoryEntry {
   id: number; profileId: string; profileName: string; database: string; startedAt: string; durationMs: number; status: string; sql: string | null
 }
@@ -161,7 +163,11 @@ export const api = {
     call<Listing<DbObject>>('Objects', id, db, schema, kind, refresh),
   structure: (id: string, ref: ObjectRef, refresh: boolean) => call<Structure>('Structure', id, ref, refresh),
   definition: (id: string, ref: ObjectRef) => call<{ ddl: string; note: string }>('Definition', id, ref),
-  selectTemplate: (id: string, ref: ObjectRef) => call<string>('SelectTemplate', id, ref),
+  template: (id: string, ref: ObjectRef, verb: 'select' | 'insert' | 'update' | 'delete') => call<string>('Template', id, ref, verb),
+  findObjects: (id: string, db: string, text: string) => call<ObjectRef[]>('FindObjects', id, db, text),
+  copyRows: (r: { jobId: string; result: number; from: number; to: number; columns: number[]; format: string; profileId: string; ref: ObjectRef | null }) => call<string>('CopyRows', r),
+  saveCell: (job: string, result: number, row: number, col: number) => call<string>('SaveCell', job, result, row, col),
+  loadValue: (binary: boolean) => call<string | null>('LoadValue', binary),
   startQuery: (r: QueryRequest) => call<{ job: Job | null; confirm: Confirmation | null }>('StartQuery', r),
   cancelJob: (id: string) => call<void>('CancelJob', id),
   releaseJob: (id: string) => call<void>('ReleaseJob', id),
@@ -181,6 +187,7 @@ export const api = {
   applyChanges: (profileId: string, r: EditRequest, token: string) => call<number>('ApplyChanges', profileId, r, token),
   exportResult: (r: { jobId: string; result: number; rows: number[] | null; name: string; csv: ExportOptions }) =>
     call<Transfer | null>('ExportResult', r),
+  exportQuery: (id: string, db: string, r: { jobId: string; result: number; rows: null; name: string; csv: ExportOptions }) => call<Transfer | null>('ExportQuery', id, db, r),
   exportTable: (profileId: string, r: BrowseRequest, o: ExportOptions) => call<Transfer | null>('ExportTable', profileId, r, o),
   cancelTransfer: (id: string) => call<void>('CancelTransfer', id),
   pickDataFile: () => call<string>('PickDataFile'),

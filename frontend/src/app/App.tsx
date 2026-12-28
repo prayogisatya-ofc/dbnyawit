@@ -17,7 +17,7 @@ import { TableTabView } from '../features/table-viewer/TableTabView'
 import { activeTab, applyJob, envLabel, get, isBusy, isFinal, set, useApp, type Tab } from '../stores/app'
 import { openTool, showError } from '../stores/ui'
 import { cancelRun, checkExternalChange, closeTab, lockWrites, mayCheck, newSql, explain, exportProfiles, importProfiles, keepQuery, openFile, openRecent, persistTabs, renameTab, requestQuit, restoreTabs, run, runFile, save, unlockWrites } from './actions'
-import { handleKey, openPanel } from './shortcuts'
+import { handleKey, keysOf, openPanel } from './shortcuts'
 
 let started = false
 async function start() {
@@ -64,19 +64,19 @@ function MenuBar() {
     <header className="flex items-center gap-0.5 h-10 px-2 border-b border-line bg-panel shrink-0">
       <span className="font-semibold px-2">DBNyawit</span>
       <button className="tool" aria-haspopup="menu" onClick={(e) => at(e, [
-        { label: 'New SQL tab', hint: 'Ctrl+N', run: () => void newSql() }, { label: 'New connection…', run: () => set({ editing: {} }) }, null,
-        { label: 'Open SQL file…', hint: 'Ctrl+O', run: () => openFile() }, ...recent.slice(0, 8).map((r) => ({ label: r.path.length > 60 ? '…' + r.path.slice(-58) : r.path, run: () => openRecent(r.path) })), null,
+        { label: 'New SQL tab', hint: keysOf('new-tab'), run: () => void newSql() }, { label: 'New connection…', run: () => set({ editing: {} }) }, null,
+        { label: 'Open SQL file…', hint: keysOf('open'), run: () => openFile() }, ...recent.slice(0, 8).map((r) => ({ label: r.path.length > 60 ? '…' + r.path.slice(-58) : r.path, run: () => openRecent(r.path) })), null,
         { label: 'Run SQL file…', run: () => runFile() }, null,
-        { label: 'Save', hint: 'Ctrl+S', disabled: !sql, why: 'No SQL tab is active', run: () => void save(tab!.id) }, { label: 'Save as…', hint: 'Ctrl+Shift+S', disabled: !sql, why: 'No SQL tab is active', run: () => void save(tab!.id, true) }, null,
+        { label: 'Save', hint: keysOf('save'), disabled: !sql, why: 'No SQL tab is active', run: () => void save(tab!.id) }, { label: 'Save as…', hint: keysOf('save-as'), disabled: !sql, why: 'No SQL tab is active', run: () => void save(tab!.id, true) }, null,
         { label: 'Export connections…', run: () => exportProfiles() }, { label: 'Import connections…', run: () => importProfiles() }, null,
         { label: 'Quit', run: () => void requestQuit().catch(showError) }])}>File</button>
       <button className="tool" aria-haspopup="menu" onClick={(e) => at(e, [
-        { label: 'Run', hint: 'Ctrl+Enter', disabled: !sql, why: 'No SQL tab is active', run: () => void run(tab!.id, false) }, { label: 'Run script', hint: 'Ctrl+Shift+Enter', disabled: !sql, why: 'No SQL tab is active', run: () => void run(tab!.id, true) },
-        { label: 'Stop', hint: 'Ctrl+Shift+Backspace', disabled: !sql || !isBusy(tab.job), why: 'Nothing is running', run: () => cancelRun(tab!.id) },
-        { label: 'Show estimated plan', disabled: !sql, why: 'No SQL tab is active', run: () => explain(tab!.id) }, null, { label: 'Save query…', disabled: !sql, why: 'No SQL tab is active', run: () => keepQuery(tab!.id) },
+        { label: 'Run', hint: keysOf('run'), disabled: !sql, why: 'No SQL tab is active', run: () => void run(tab!.id, false) }, { label: 'Run script', hint: keysOf('run-script'), disabled: !sql, why: 'No SQL tab is active', run: () => void run(tab!.id, true) },
+        { label: 'Stop', hint: keysOf('stop'), disabled: !sql || !isBusy(tab.job), why: 'Nothing is running', run: () => cancelRun(tab!.id) },
+        { label: 'Show estimated plan', hint: keysOf('plan'), disabled: !sql, why: 'No SQL tab is active', run: () => explain(tab!.id) }, null, { label: 'Save query…', disabled: !sql, why: 'No SQL tab is active', run: () => keepQuery(tab!.id) },
         { label: 'Saved queries…', run: () => openTool({ kind: 'saved' }) }, { label: 'Query history…', run: () => openPanel('history') }])}>Query</button>
       <button className="tool" aria-haspopup="menu" onClick={(e) => at(e, [
-        { label: 'All commands…', hint: 'Ctrl+Shift+P', run: () => openTool({ kind: 'palette' }) }, null,
+        { label: 'All commands…', hint: keysOf('commands'), run: () => openTool({ kind: 'palette' }) }, null,
         { label: 'Reset panel sizes', run: () => void api.updateSettings({ ...get().settings, explorerWidth: 270, editorRatio: 0.45 }).then((settings) => set({ settings }), showError) },
         { label: 'Keyboard shortcuts', run: () => openPanel('shortcuts') }, { label: 'Settings…', run: () => openPanel('settings') }])}>View</button>
       <span className="w-px h-5 bg-line mx-1" />
@@ -107,7 +107,7 @@ function TabBar() {
               onMouseDown={(e) => { if (e.button === 0) set({ active: t.id }); if (e.button === 1) { e.preventDefault(); void closeTab(t.id) } }} onDoubleClick={() => renameTab(t.id)}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') set({ active: t.id }) }}
               onContextMenu={(e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [
-                { label: 'Rename…', disabled: t.type !== 'sql' || !!t.file, why: 'Only unsaved SQL tabs can be renamed', run: () => renameTab(t.id) }, null, { label: 'Close', hint: 'Ctrl+W', run: () => void closeTab(t.id) },
+                { label: 'Rename…', disabled: t.type !== 'sql' || !!t.file, why: 'Only unsaved SQL tabs can be renamed', run: () => renameTab(t.id) }, null, { label: 'Close', hint: keysOf('close-tab'), run: () => void closeTab(t.id) },
                 { label: 'Close others', disabled: tabs.length < 2, run: () => void closeMany(tabs.filter((x) => x.id !== t.id)) }, { label: 'Close all', run: () => void closeMany(tabs) }]) }}>
               {t.type === 'table' && <Table2 size={13} aria-hidden />}
               {p?.color && <span className="w-2 h-2 rounded-full" style={{ background: p.color }} />}

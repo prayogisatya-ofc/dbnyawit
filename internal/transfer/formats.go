@@ -2,6 +2,7 @@ package transfer
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -179,6 +180,46 @@ func newSQL(w io.Writer, cols []domain.ResultColumn, o Options, t *Target, st *S
 		s.ident = false
 	}
 	return s, nil
+}
+
+// Copy renders loaded rows as text for the clipboard: csv, json or insert.
+// t is needed for insert only; its columns match cols by position.
+func Copy(cols []domain.ResultColumn, rows [][]domain.Cell, format string, t *Target) (string, error) {
+	var b bytes.Buffer
+	var w rowWriter
+	var err error
+	if format == "insert" {
+		s := &sqlWriter{w: bufio.NewWriter(&b), t: t}
+		var names []string
+		for i, c := range t.Columns {
+			if !c.Identity && c.Lock() != "" {
+				continue
+			}
+			q, err := t.Quote(c.Name)
+			if err != nil {
+				return "", err
+			}
+			s.use, names = append(s.use, i), append(names, q)
+		}
+		s.head = "INSERT INTO " + t.Name + " (" + strings.Join(names, ", ") + ") VALUES\n"
+		w = s
+	} else if w, err = newWriter(&b, cols, Options{Format: format, Header: true, Raw: true}, nil, &Status{}); err != nil {
+		return "", err
+	}
+	for _, r := range rows {
+		for i, c := range r {
+			if c.Truncated {
+				return "", domain.NewError(domain.CodeUnsupported, "%s holds a value that was not loaded completely. Export the table instead.", cols[i].Name)
+			}
+		}
+		if err := w.Row(r); err != nil {
+			return "", err
+		}
+	}
+	if err := w.Close(); err != nil {
+		return "", err
+	}
+	return b.String(), nil
 }
 
 func (s *sqlWriter) end() string {

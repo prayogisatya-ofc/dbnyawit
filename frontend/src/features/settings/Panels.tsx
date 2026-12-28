@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type HistoryEntry, type Settings } from '../../bindings/api'
 import { copy, newSql } from '../../app/actions'
-import { SHORTCUTS } from '../../app/shortcuts'
+import { ACTIONS, combo, conflict, FIXED, keysOf, type Action } from '../../app/shortcuts'
 import { Modal } from '../../components/Overlay'
 import { set, useApp } from '../../stores/app'
 import { ask, CANCEL, showError, useUi } from '../../stores/ui'
@@ -82,9 +82,31 @@ function HistoryPanel() {
 }
 
 function ShortcutsPanel() {
+  const custom = useApp((s) => s.settings.shortcuts)
+  const [editing, setEditing] = useState<Action | null>(null)
+  const [problem, setProblem] = useState('')
+  const store = (shortcuts: Record<string, string>) => void api.updateSettings({ ...useApp.getState().settings, shortcuts }).then((settings) => set({ settings }), showError)
   return (
-    <Modal title="Keyboard shortcuts" onClose={close} width={440} footer={<button className="btn btn-primary" data-autofocus onClick={close}>Close</button>}>
-      <dl className="grid grid-cols-[1fr_auto] gap-y-1.5">{SHORTCUTS.map(([k, l]) => <div key={k} className="contents"><dt>{l}</dt><dd className="font-mono text-xs text-muted">{k}</dd></div>)}</dl>
+    <Modal title="Keyboard shortcuts" onClose={close} width={560} footer={<><button className="btn mr-auto" disabled={!Object.keys(custom).length} onClick={() => store({})}>Restore defaults</button><button className="btn btn-primary" data-autofocus onClick={close}>Close</button></>}>
+      <p className="text-muted mb-3">Click the keys of an action, then press the new ones. Escape cancels.</p>
+      <div className="grid grid-cols-[1fr_auto] gap-y-1 items-center">{(Object.keys(ACTIONS) as Action[]).map((a) => (
+        <div key={a} className="contents"><span>{ACTIONS[a][0]}{editing === a && problem && <span className="block text-danger text-xs" role="alert">{problem}</span>}</span>
+          <button className={`field w-48 text-left font-mono text-xs ${custom[a] ? 'text-accent' : ''}`} aria-label={`Keys for ${ACTIONS[a][0]}`} onClick={() => { setEditing(a); setProblem('') }} onBlur={() => setEditing((x) => (x === a ? null : x))}
+            onKeyDown={(e) => {
+              if (editing !== a) return
+              e.preventDefault()
+              e.stopPropagation()
+              if (e.key === 'Escape') return setEditing(null)
+              const keys = combo(e)
+              if (!keys) return
+              const why = conflict(a, keys, custom)
+              if (why) return setProblem(why)
+              const next = { ...custom, [a]: keys }
+              if (keys === ACTIONS[a][1]) delete next[a]
+              store(next)
+              setEditing(null)
+            }}>{editing === a ? 'Press the keys…' : keysOf(a, custom)}</button></div>))}
+        {FIXED.map(([k, l]) => <div key={k} className="contents text-muted"><span>{l}</span><span className="font-mono text-xs px-2">{k}</span></div>)}</div>
     </Modal>
   )
 }

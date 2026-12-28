@@ -72,11 +72,14 @@ const (
 )
 
 type Profile struct {
-	ID              string      `json:"id"`
-	Name            string      `json:"name"`
-	Group           string      `json:"group"`
-	Engine          Engine      `json:"engine"`
-	Host            string      `json:"host"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Group  string `json:"group"`
+	Engine Engine `json:"engine"`
+	Host   string `json:"host"`
+	// Instance is a named SQL Server instance; its port is asked from the SQL
+	// Server Browser service and Port is ignored.
+	Instance        string      `json:"instance"`
 	Port            int         `json:"port"`
 	Database        string      `json:"database"`
 	User            string      `json:"user"`
@@ -104,6 +107,10 @@ type Profile struct {
 // Normalize fills safe defaults.
 func (p *Profile) Normalize() {
 	p.Name, p.Host, p.Group = strings.TrimSpace(p.Name), strings.TrimSpace(p.Host), strings.TrimSpace(p.Group)
+	p.Instance = strings.TrimSpace(p.Instance)
+	if p.Engine != SQLServer {
+		p.Instance = ""
+	}
 	if p.Port == 0 {
 		p.Port = 3306
 		if p.Engine == SQLServer {
@@ -142,6 +149,10 @@ func (p Profile) Validate() error {
 		return bad("Host is required")
 	case strings.ContainsAny(p.Host, " /?#@\r\n\t"):
 		return bad("Host contains invalid characters")
+	case strings.ContainsAny(p.Instance, " \\/?#@;,\r\n\t") || len(p.Instance) > 16:
+		return bad("The instance name contains invalid characters")
+	case p.Instance != "" && p.SSHHost != "":
+		return bad("A named instance cannot be looked up through SSH. Enter its port instead.")
 	case p.Port < 1 || p.Port > 65535:
 		return bad("Port must be between 1 and 65535")
 	case p.User == "":
