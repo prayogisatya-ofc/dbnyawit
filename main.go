@@ -67,8 +67,10 @@ func run() error {
 		OnShutdown:     func(context.Context) { a.Shutdown() },
 		Bind:           []any{a},
 		ErrorFormatter: formatError,
-		Linux:          &linux.Options{Icon: icon, ProgramName: "dbnyawit", WebviewGpuPolicy: linux.WebviewGpuPolicyOnDemand},
-		Windows:        &windows.Options{Theme: windows.SystemDefault, DisablePinchZoom: true},
+		// Painting this flat interface on the CPU is smoother without a good GPU and
+		// needs about 130 MiB less: docs/decisions/0005.
+		Linux:   &linux.Options{Icon: icon, ProgramName: "dbnyawit", WebviewGpuPolicy: linux.WebviewGpuPolicyNever},
+		Windows: &windows.Options{Theme: windows.SystemDefault, DisablePinchZoom: true},
 	})
 }
 

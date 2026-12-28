@@ -110,7 +110,7 @@ function addTab(t: Tab) {
 export function newSql(opts: { text?: string; profileId?: string; database?: string; title?: string; file?: SqlFile } = {}): string {
   const s = get()
   const cur = activeTab(s)
-  const profileId = opts.profileId ?? cur?.profileId ?? s.profiles.find((p) => connected(s, p.id))?.id ?? ''
+  const profileId = opts.profileId ?? cur?.profileId ?? s.profiles.find((p) => connected(s, p.id))?.id ?? (s.profiles.length === 1 ? s.profiles[0]!.id : '')
   const database = opts.database ?? (cur?.profileId === profileId ? (cur.type === 'sql' ? cur.database : cur.ref.database) : (s.conns[profileId]?.info?.database ?? ''))
   let n = 1
   while (s.tabs.some((t) => t.title === `Query ${n}`)) n++

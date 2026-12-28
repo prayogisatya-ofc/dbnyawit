@@ -164,6 +164,14 @@ module.exports = (engine) => {
     await cell(h, 'tx2').waitFor()
   })
 
+  step('a new table appears in the explorer by itself', async () => {
+    await run('CREATE TABLE fresh_table (id INT)')
+    await item(h, 'fresh_table').waitFor()
+    await run('DROP TABLE fresh_table')
+    await page.getByRole('dialog').getByRole('button', { name: 'Run it' }).click()
+    await item(h, 'fresh_table').waitFor({ state: 'detached' })
+  })
+
   step('grid keyboard, value viewer and copy', async () => {
     await run('SELECT profile, note, email FROM customers WHERE id = 1')
     await cell(h, 'siti@example.test').waitFor()

@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"dbnyawit/internal/connection"
 	"dbnyawit/internal/credentials"
@@ -70,6 +71,8 @@ func DataDir() (string, error) {
 	d, err := os.UserConfigDir()
 	return filepath.Join(d, Name), err
 }
+
+var processStart = time.Now()
 
 func New(dir string, host Host, secrets Secrets) (*App, error) {
 	store, err := workspace.Open(dir)
@@ -170,6 +173,8 @@ type Boot struct {
 
 func (a *App) Boot() (b Boot, err error) {
 	b.Name, b.Version, b.OS = Name, Version, runtime.GOOS
+	// The window asks for this once its interface is running.
+	defer func() { a.log.Info("boot", "sinceStartMs", time.Since(processStart).Milliseconds()) }()
 	if b.Settings, err = a.store.Settings(); err != nil {
 		return b, domain.AsError(err)
 	}

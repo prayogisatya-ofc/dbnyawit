@@ -23,7 +23,7 @@ async function start() {
     set((a) => ({ conns: { ...a.conns, [s.profileId]: s }, tabs: s.status === 'connected' ? a.tabs : a.tabs.map((t) => (t.type === 'sql' && t.profileId === s.profileId ? { ...t, session: null } : t)) }))
   })
   on<Job>('job', applyJob)
-  on<{ profileId: string }>('metadata', (m) => set((s) => ({ metadataVersion: { ...s.metadataVersion, [m.profileId]: (s.metadataVersion[m.profileId] ?? 0) + 1 } })))
+  on<string>('metadata', (id) => set((s) => ({ metadataVersion: { ...s.metadataVersion, [id]: (s.metadataVersion[id] ?? 0) + 1 } })))
   on<Transfer>('transfer', (t) => {
     set((s) => ({ transfers: s.transfers.some((x) => x.id === t.id) ? s.transfers.map((x) => (x.id === t.id ? t : x)) : [...s.transfers, t] }))
     if (t.state === 'running') return
