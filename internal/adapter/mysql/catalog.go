@@ -47,7 +47,7 @@ func (a *Adapter) Objects(ctx context.Context, db *sql.DB, database, _ string, k
 }
 
 func (a *Adapter) Structure(ctx context.Context, db *sql.DB, ref domain.ObjectRef) (*domain.Structure, error) {
-	st := &domain.Structure{Ref: ref, Columns: []domain.Column{}, Indexes: []domain.Index{}, ForeignKeys: []domain.ForeignKey{}}
+	st := &domain.Structure{Ref: ref, Columns: []domain.Column{}, Indexes: []domain.Index{}, ForeignKeys: []domain.ForeignKey{}, Checks: []domain.Rule{}, Triggers: []domain.Rule{}}
 	var version string
 	if err := db.QueryRowContext(ctx, "SELECT VERSION()").Scan(&version); err != nil {
 		return nil, err
@@ -95,7 +95,33 @@ func (a *Adapter) Structure(ctx context.Context, db *sql.DB, ref domain.ObjectRe
 	if err := a.indexes(ctx, db, st); err != nil {
 		return nil, err
 	}
-	return st, a.foreignKeys(ctx, db, st)
+	if err := a.foreignKeys(ctx, db, st); err != nil {
+		return nil, err
+	}
+	return st, a.rules(ctx, db, st, quoted)
+}
+
+func (a *Adapter) rules(ctx context.Context, db *sql.DB, st *domain.Structure, mariadb bool) error {
+	var checks int // MySQL before 8.0.16 parses check constraints but does not keep them
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'information_schema' AND TABLE_NAME = 'CHECK_CONSTRAINTS'").Scan(&checks); err != nil {
+		return err
+	}
+	// MariaDB names are unique per table only, so its own TABLE_NAME is needed.
+	q := `SELECT c.CONSTRAINT_NAME, c.CHECK_CLAUSE, t.ENFORCED = 'NO' FROM information_schema.CHECK_CONSTRAINTS c JOIN information_schema.TABLE_CONSTRAINTS t
+		ON t.CONSTRAINT_SCHEMA = c.CONSTRAINT_SCHEMA AND t.CONSTRAINT_NAME = c.CONSTRAINT_NAME AND t.CONSTRAINT_TYPE = 'CHECK'
+		WHERE t.TABLE_SCHEMA = ? AND t.TABLE_NAME = ? ORDER BY 1`
+	if mariadb {
+		q = "SELECT CONSTRAINT_NAME, CHECK_CLAUSE, FALSE FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = ? AND TABLE_NAME = ? ORDER BY 1"
+	}
+	var err error
+	if checks > 0 {
+		if st.Checks, err = adapter.Rules(ctx, db, q, st.Ref.Database, st.Ref.Name); err != nil {
+			return err
+		}
+	}
+	st.Triggers, err = adapter.Rules(ctx, db, `SELECT TRIGGER_NAME, CONCAT(ACTION_TIMING, ' ', EVENT_MANIPULATION), FALSE FROM information_schema.TRIGGERS
+		WHERE EVENT_OBJECT_SCHEMA = ? AND EVENT_OBJECT_TABLE = ? ORDER BY 1`, st.Ref.Database, st.Ref.Name)
+	return err
 }
 
 // defaultExpression turns the bare default MySQL reports into SQL.

@@ -37,7 +37,9 @@ export interface Column {
 }
 export interface Index { name: string; unique: boolean; primary: boolean; type: string; columns: string[]; included: string[]; partial: boolean }
 export interface ForeignKey { name: string; columns: string[]; refSchema: string; refTable: string; refColumns: string[]; onUpdate: string; onDelete: string }
-export interface Structure { ref: ObjectRef; columns: Column[]; indexes: Index[]; foreignKeys: ForeignKey[]; key: string[] }
+/** A check constraint (detail = condition) or a trigger (detail = when it fires). */
+export interface Rule { name: string; detail: string; disabled: boolean }
+export interface Structure { ref: ObjectRef; columns: Column[]; indexes: Index[]; foreignKeys: ForeignKey[]; checks: Rule[]; triggers: Rule[]; key: string[] }
 
 /** null is SQL NULL, a string is the whole value, an object is a shortened value. */
 export type Cell = null | string | { p: string; n: number }

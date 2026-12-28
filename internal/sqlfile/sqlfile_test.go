@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"dbnyawit/internal/domain"
@@ -49,7 +50,7 @@ func TestRoundTrip(t *testing.T) {
 		if !bytes.Equal(got, c.raw) {
 			t.Errorf("%s: bytes changed: % x", name, got)
 		}
-		if st, _ := os.Stat(p); st.Mode().Perm() != 0o600 {
+		if st, _ := os.Stat(p); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 			t.Errorf("%s: permissions changed to %v", name, st.Mode())
 		}
 	}

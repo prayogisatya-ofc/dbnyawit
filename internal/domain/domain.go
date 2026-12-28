@@ -345,11 +345,20 @@ type ForeignKey struct {
 	OnDelete   string   `json:"onDelete"`
 }
 
+// Rule is a check constraint or a trigger.
+type Rule struct {
+	Name     string `json:"name"`
+	Detail   string `json:"detail"` // the condition, or when the trigger fires
+	Disabled bool   `json:"disabled"`
+}
+
 type Structure struct {
 	Ref         ObjectRef    `json:"ref"`
 	Columns     []Column     `json:"columns"`
 	Indexes     []Index      `json:"indexes"`
 	ForeignKeys []ForeignKey `json:"foreignKeys"`
+	Checks      []Rule       `json:"checks"`
+	Triggers    []Rule       `json:"triggers"`
 	Key         []string     `json:"key"` // RowIdentity; empty when rows cannot be told apart
 }
 

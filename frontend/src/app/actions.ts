@@ -140,13 +140,18 @@ export function newSql(opts: { text?: string; profileId?: string; database?: str
 }
 
 export const sameMark = (a: Mark, b: Mark) => a.profileId === b.profileId && a.ref.kind === b.ref.kind && a.ref.database === b.ref.database && a.ref.schema === b.ref.schema && a.ref.name === b.ref.name
-const setMarks = (m: Partial<Pick<Settings, 'favorites' | 'recentObjects'>>) => {
-  set((s) => ({ settings: { ...s.settings, ...m } }))
-  void api.updateSettings(get().settings).catch(showError)
+let storing: Promise<unknown> = Promise.resolve()
+let changes = 0
+/** Applies settings at once and stores them in order, so that quick changes never undo each other. */
+export function changeSettings(p: Partial<Settings>): Promise<unknown> {
+  set((s) => ({ settings: { ...s.settings, ...p } }))
+  const n = ++changes
+  storing = storing.then(() => api.updateSettings(get().settings)).then((settings) => { if (n === changes) set({ settings }) }).catch(showError)
+  return storing
 }
 export function toggleFavorite(m: Mark) {
   const f = get().settings.favorites
-  setMarks({ favorites: f.some((x) => sameMark(x, m)) ? f.filter((x) => !sameMark(x, m)) : [...f, m] })
+  void changeSettings({ favorites: f.some((x) => sameMark(x, m)) ? f.filter((x) => !sameMark(x, m)) : [...f, m] })
 }
 
 /** Opens an object from a favourite, a recent entry or a search; connects first when needed. */
@@ -163,7 +168,7 @@ export function openTable(profileId: string, ref: ObjectRef, view: TableTab['vie
     return
   }
   const { settings } = get(), mine = { profileId, ref }
-  setMarks({ recentObjects: [mine, ...settings.recentObjects.filter((m) => !sameMark(m, mine))].slice(0, 20) })
+  void changeSettings({ recentObjects: [mine, ...settings.recentObjects.filter((m) => !sameMark(m, mine))].slice(0, 20) })
   addTab({
     id: newId(), type: 'table', title: ref.name, profileId, ref, view, job: null, unstable: false, count: null, pending: 0,
     request: { ref, filters: [], sorts: [], page: 0, size: get().settings.pageSize },

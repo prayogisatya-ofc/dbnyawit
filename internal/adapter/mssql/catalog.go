@@ -91,7 +91,7 @@ func (a *Adapter) Structure(ctx context.Context, db *sql.DB, ref domain.ObjectRe
 	if err != nil {
 		return nil, err
 	}
-	st := &domain.Structure{Ref: ref, Columns: []domain.Column{}, Indexes: []domain.Index{}, ForeignKeys: []domain.ForeignKey{}}
+	st := &domain.Structure{Ref: ref, Columns: []domain.Column{}, Indexes: []domain.Index{}, ForeignKeys: []domain.ForeignKey{}, Checks: []domain.Rule{}, Triggers: []domain.Rule{}}
 	// Alias types resolve to their system type through system_type_id.
 	rows, err := db.QueryContext(ctx, fmt.Sprintf(`SELECT c.name, c.column_id, ISNULL(b.name, t.name), c.max_length, c.precision, c.scale, c.is_nullable,
 		dc.definition, c.is_identity, c.is_computed, ISNULL(CONVERT(nvarchar(4000), p.value), N'')
@@ -130,7 +130,17 @@ func (a *Adapter) Structure(ctx context.Context, db *sql.DB, ref domain.ObjectRe
 	if err := a.indexes(ctx, db, d, id, names, st); err != nil {
 		return nil, err
 	}
-	return st, a.foreignKeys(ctx, db, d, id, names, st)
+	if err := a.foreignKeys(ctx, db, d, id, names, st); err != nil {
+		return nil, err
+	}
+	if st.Checks, err = adapter.Rules(ctx, db, fmt.Sprintf("SELECT name, definition, is_disabled FROM %s.sys.check_constraints WHERE parent_object_id = @p1 ORDER BY name", d), id); err != nil {
+		return nil, err
+	}
+	// STRING_AGG needs SQL Server 2017.
+	st.Triggers, err = adapter.Rules(ctx, db, fmt.Sprintf(`SELECT t.name, CASE t.is_instead_of_trigger WHEN 1 THEN 'INSTEAD OF ' ELSE 'AFTER ' END
+		+ STUFF((SELECT ', ' + e.type_desc FROM %[1]s.sys.trigger_events e WHERE e.object_id = t.object_id ORDER BY e.type FOR XML PATH('')), 1, 2, ''), t.is_disabled
+		FROM %[1]s.sys.triggers t WHERE t.parent_id = @p1 ORDER BY t.name`, d), id)
+	return st, err
 }
 
 func (a *Adapter) indexes(ctx context.Context, db *sql.DB, d string, id int64, names map[int]string, st *domain.Structure) error {

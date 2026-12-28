@@ -9,8 +9,9 @@ const { launch, addConnection, item, type, cell, connect, expand } = require('./
 let keyring = false
 try { execFileSync('secret-tool', ['store', '--label=probe', 'dbn', 'probe'], { input: 'x', stdio: ['pipe', 'ignore', 'ignore'], timeout: 5000 }); execFileSync('secret-tool', ['clear', 'dbn', 'probe'], { timeout: 5000 }); keyring = true } catch { /* no session keyring */ }
 
-test('saved password and opted-in tabs survive a restart without running anything', { skip: !keyring && 'needs a session keyring: scripts/with-keyring.sh', timeout: 60000 }, async () => {
+test('saved password and opted-in tabs survive a restart without running anything', { skip: !keyring && 'needs a session keyring: scripts/with-keyring.sh', timeout: 60000 }, async (t) => {
   let h = await launch()
+  t.after(() => h.stop())
   const { data } = h
   let d = await addConnection(h, 'mysql', 'Saved')
   await d.getByRole('tab', { name: 'General' }).click()

@@ -424,6 +424,7 @@ module.exports = (engine) => {
     await page.getByText('Saved as Fifth customer.').waitFor()
     await page.keyboard.press('Control+Shift+P')
     await page.getByRole('combobox', { name: 'Search commands' }).fill('fifth')
+    await page.getByRole('option', { name: /Fifth customer/ }).waitFor()
     await page.keyboard.press('Enter')
     await page.getByRole('tab', { name: /Fifth customer/ }).waitFor()
     await page.locator('.cm-content:visible').getByText('WHERE').waitFor()

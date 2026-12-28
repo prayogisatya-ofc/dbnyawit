@@ -18,7 +18,7 @@
       const b = await App().Boot()
       await App().UpdateSettings({ ...b.settings, rowCap: 10000 })
       const s = await App().SaveProfile(P.profile, null)
-      await App().Connect(s.profile.id, P.password)
+      await App().Connect(s.profile.id, { password: P.password, ssh: null })
       sessionStorage.seeded = 1
       location.reload()
       return

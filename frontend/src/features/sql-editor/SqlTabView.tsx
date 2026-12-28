@@ -1,7 +1,7 @@
 import { ChevronDown, Play, Square, StepForward } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, type Job, type Profile } from '../../bindings/api'
-import { cancelRun, format, goToLine, run, setTarget, transaction } from '../../app/actions'
+import { changeSettings, cancelRun, format, goToLine, run, setTarget, transaction } from '../../app/actions'
 import { editorOf } from '../../app/editors'
 import { showMenu } from '../../components/Menu'
 import { Splitter } from '../../components/Splitter'
@@ -137,7 +137,7 @@ export function SqlTabView({ tab, active }: { tab: SqlTab; active: boolean }) {
   const line = isFinal(tab.job) ? (tab.job?.error?.line ?? 0) : 0
   const jobId = tab.job?.id
   useEffect(() => { const v = editorOf(tab.id); if (v) markErrorLine(v, line) }, [tab.id, jobId, line])
-  const save = () => { if (useApp.getState().ready) api.updateSettings(useApp.getState().settings).catch(() => {}) }
+  const save = () => { if (useApp.getState().ready) void changeSettings({}) }
   const setRatio = (f: (r: number) => number) => set((s) => ({ settings: { ...s.settings, editorRatio: Math.max(0.15, Math.min(0.85, f(s.settings.editorRatio))) } }))
   return (
     <div className={active ? 'flex flex-col h-full min-h-0' : 'hidden'} role="tabpanel" aria-label={tab.title}>

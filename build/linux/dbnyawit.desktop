@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=DBNyawit
+GenericName=Database client
+Comment=Work with MySQL, MariaDB and SQL Server databases
+Comment[id]=Bekerja dengan basis data MySQL, MariaDB, dan SQL Server
+Exec=dbnyawit
+Icon=dbnyawit
+Terminal=false
+Categories=Development;Database;
+Keywords=sql;mysql;mariadb;mssql;
+StartupWMClass=dbnyawit

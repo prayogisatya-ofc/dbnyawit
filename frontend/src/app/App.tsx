@@ -16,7 +16,7 @@ import { Elapsed, SqlTabView } from '../features/sql-editor/SqlTabView'
 import { TableTabView } from '../features/table-viewer/TableTabView'
 import { activeTab, applyJob, envLabel, get, isBusy, isFinal, set, useApp, type Tab } from '../stores/app'
 import { openTool, showError } from '../stores/ui'
-import { cancelRun, checkExternalChange, closeTab, lockWrites, mayCheck, newSql, explain, exportProfiles, importProfiles, keepQuery, openFile, openRecent, persistTabs, renameTab, requestQuit, restoreTabs, run, runFile, save, unlockWrites } from './actions'
+import { cancelRun, changeSettings, checkExternalChange, closeTab, lockWrites, mayCheck, newSql, explain, exportProfiles, importProfiles, keepQuery, openFile, openRecent, persistTabs, renameTab, requestQuit, restoreTabs, run, runFile, save, unlockWrites } from './actions'
 import { handleKey, keysOf, openPanel } from './shortcuts'
 
 let started = false
@@ -77,7 +77,7 @@ function MenuBar() {
         { label: 'Saved queries…', run: () => openTool({ kind: 'saved' }) }, { label: 'Query history…', run: () => openPanel('history') }])}>Query</button>
       <button className="tool" aria-haspopup="menu" onClick={(e) => at(e, [
         { label: 'All commands…', hint: keysOf('commands'), run: () => openTool({ kind: 'palette' }) }, null,
-        { label: 'Reset panel sizes', run: () => void api.updateSettings({ ...get().settings, explorerWidth: 270, editorRatio: 0.45 }).then((settings) => set({ settings }), showError) },
+        { label: 'Reset panel sizes', run: () => void changeSettings({ explorerWidth: 270, editorRatio: 0.45 }) },
         { label: 'Keyboard shortcuts', run: () => openPanel('shortcuts') }, { label: 'Settings…', run: () => openPanel('settings') }])}>View</button>
       <span className="w-px h-5 bg-line mx-1" />
       <button className="tool" title="New SQL tab (Ctrl+N)" onClick={() => void newSql()}><FilePlus2 size={15} />New SQL</button>
@@ -193,7 +193,7 @@ export function App() {
     const timer = setInterval(() => void persistTabs().catch(() => {}), 15000)
     return () => { removeEventListener('keydown', key, true); removeEventListener('contextmenu', menu); removeEventListener('focus', focus); clearInterval(timer) }
   }, [])
-  const saveLayout = () => void api.updateSettings(get().settings).catch(() => {})
+  const saveLayout = () => void changeSettings({})
   const setWidth = (f: (w: number) => number) => set((s) => ({ settings: { ...s.settings, explorerWidth: Math.max(180, Math.min(600, f(s.settings.explorerWidth))) } }))
   if (failed) return <div className="p-8 select-text"><h1 className="text-lg font-semibold mb-2">DBNyawit could not start</h1><p className="text-danger">{failed}</p></div>
   if (!ready) return null

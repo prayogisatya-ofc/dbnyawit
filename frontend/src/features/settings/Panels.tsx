@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, type HistoryEntry, type Settings } from '../../bindings/api'
-import { copy, newSql } from '../../app/actions'
+import { changeSettings, copy, newSql } from '../../app/actions'
 import { ACTIONS, combo, conflict, FIXED, keysOf, type Action } from '../../app/shortcuts'
 import { Modal } from '../../components/Overlay'
 import { set, useApp } from '../../stores/app'
@@ -23,7 +23,7 @@ function NumberField({ label, value, min, max, onSave }: { label: string; value:
 function SettingsPanel() {
   const s = useApp((x) => x.settings)
   const version = useApp((x) => x.version)
-  const save = (p: Partial<Settings>) => void api.updateSettings({ ...useApp.getState().settings, ...p }).then((settings) => set({ settings }), showError)
+  const save = (p: Partial<Settings>) => void changeSettings(p)
   const num = (k: 'fontSize' | 'editorFontSize' | 'tabSize' | 'pageSize' | 'rowCap' | 'historyDays', label: string, min: number, max: number) =>
     <NumberField label={label} value={s[k]} min={min} max={max} onSave={(n) => save({ [k]: n })} />
   const reset = async () => {
@@ -85,7 +85,7 @@ function ShortcutsPanel() {
   const custom = useApp((s) => s.settings.shortcuts)
   const [editing, setEditing] = useState<Action | null>(null)
   const [problem, setProblem] = useState('')
-  const store = (shortcuts: Record<string, string>) => void api.updateSettings({ ...useApp.getState().settings, shortcuts }).then((settings) => set({ settings }), showError)
+  const store = (shortcuts: Record<string, string>) => void changeSettings({ shortcuts })
   return (
     <Modal title="Keyboard shortcuts" onClose={close} width={560} footer={<><button className="btn mr-auto" disabled={!Object.keys(custom).length} onClick={() => store({})}>Restore defaults</button><button className="btn btn-primary" data-autofocus onClick={close}>Close</button></>}>
       <p className="text-muted mb-3">Click the keys of an action, then press the new ones. Escape cancels.</p>

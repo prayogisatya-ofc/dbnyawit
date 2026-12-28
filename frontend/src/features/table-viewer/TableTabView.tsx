@@ -180,9 +180,13 @@ function StructureView({ s, profileId }: { s: Structure; profileId: string }) {
         <Table label="Columns" head={['#', 'Name', 'Type', 'NULL', 'Default', 'Key', 'Extra', 'Comment', '']} rows={s.columns.map((c) => [String(c.ordinal), c.name, c.type, c.nullable ? 'yes' : 'no', c.default, key.has(c.name) ? 'PRIMARY' : '', [c.identity && 'auto number', c.computed && 'generated'].filter(Boolean).join(', '), c.comment, table && more(`Change ${c.name}`, columnMenu(c))])} /></section>
       <section>{key.size ? title('Keys and indexes', ['Add index', 'add-index']) : title('Keys and indexes', ['Add index', 'add-index'], ['Add primary key', 'add-primary-key'])}
         <Table label="Indexes" head={['Name', 'Kind', 'Columns', 'Included', 'Type', '']} rows={s.indexes.map((i) => [i.name, i.primary ? 'primary key' : i.unique ? 'unique' : 'index', i.columns.join(', ') + (i.partial ? ' (partial)' : ''), i.included.join(', '), i.type.toLowerCase(), table && more(`Change ${i.name}`, menu([{ label: i.primary ? 'Drop primary key…' : 'Drop index…', danger: true, run: () => open('drop-index', { name: i.name }) }]))])} /></section>
-      <section>{title('Foreign keys and checks', ['Add foreign key', 'add-foreign-key'], ['Add check', 'add-check'])}
+      <section>{title('Foreign keys', ['Add foreign key', 'add-foreign-key'])}
         <Table label="Foreign keys" head={['Name', 'Columns', 'References', 'On update', 'On delete', '']} rows={s.foreignKeys.map((f) => [f.name, f.columns.join(', '), `${f.refSchema}.${f.refTable} (${f.refColumns.join(', ')})`, f.onUpdate, f.onDelete, table && more(`Change ${f.name}`, menu([{ label: 'Drop foreign key…', danger: true, run: () => open('drop-foreign-key', { name: f.name }) }]))])} />
-        <p className="text-muted mt-2">Check constraints are listed in the DDL tab.</p></section>
+      </section>
+      <section>{title('Check constraints', ['Add check', 'add-check'])}
+        <Table label="Check constraints" head={['Name', 'Condition', 'State']} rows={s.checks.map((c) => [c.name, c.detail, c.disabled ? 'disabled' : 'enforced'])} /></section>
+      <section>{title('Triggers')}
+        <Table label="Triggers" head={['Name', 'Runs', 'State']} rows={s.triggers.map((x) => [x.name, x.detail, x.disabled ? 'disabled' : 'enabled'])} /></section>
     </div>
   )
 }
