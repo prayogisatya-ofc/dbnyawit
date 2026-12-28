@@ -46,7 +46,7 @@ function SettingsPanel() {
         <label className="flex items-center gap-3"><span className="flex-1">Keep SQL text in history<span className="block text-muted text-xs">Off: only time, database, duration and outcome. SQL text may contain sensitive values and is stored unencrypted on this computer.</span></span><input type="checkbox" checked={s.historySql} onChange={(e) => save({ historySql: e.target.checked })} /></label>
         {num('historyDays', 'Days to keep history', 1, 365)}
         <label className="flex items-center gap-3"><span className="flex-1">Reopen SQL tabs at start<span className="block text-muted text-xs">Stores the text of unsaved tabs on this computer. Nothing connects or runs by itself.</span></span><input type="checkbox" checked={s.restoreTabs} onChange={(e) => save({ restoreTabs: e.target.checked })} /></label>
-        <p className="text-muted mt-3">DBNyawit {version}</p>
+        <div className="flex items-center mt-3"><p className="text-muted flex-1">DBNyawit {version}</p><button className="btn" title="Version, system and connection types. No names, hosts or SQL." onClick={() => void api.diagnostics().then((t) => copy(t, 'Diagnostics'), showError)}>Copy diagnostics</button></div>
       </div>
     </Modal>
   )

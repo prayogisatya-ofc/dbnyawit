@@ -1,13 +1,13 @@
 import { openSearchPanel } from '@codemirror/search'
 import { activeTab, get } from '../stores/app'
-import { useUi } from '../stores/ui'
+import { openTool, useUi } from '../stores/ui'
 import { cancelRun, cancelTable, closeTab, format, newSql, nextTab, openFile, refreshActive, run, save } from './actions'
 import { editorOf } from './editors'
 
 export const SHORTCUTS: [string, string][] = [
   ['Ctrl+N', 'New SQL tab'], ['Ctrl+O', 'Open SQL file'], ['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save as'],
   ['Ctrl+Enter', 'Run selection or statement at the cursor'], ['Ctrl+Shift+Enter', 'Run whole script'], ['Ctrl+Shift+Backspace', 'Stop the running query'],
-  ['Ctrl+F', 'Find'], ['Ctrl+H', 'Find and replace'], ['Ctrl+Shift+F', 'Format SQL'], ['Ctrl+Space', 'Suggest tables and columns'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'], ['Ctrl+Shift+Tab', 'Previous tab'],
+  ['Ctrl+F', 'Find'], ['Ctrl+H', 'Find and replace'], ['Ctrl+Shift+F', 'Format SQL'], ['Ctrl+Space', 'Suggest tables and columns'], ['Ctrl+Shift+P', 'All commands'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'], ['Ctrl+Shift+Tab', 'Previous tab'],
   ['F5', 'Refresh table or selected object'], ['Ctrl+C', 'Copy selected cells'], ['Ctrl+Shift+C', 'Copy cells with column names'], ['Enter', 'View the selected value'],
 ]
 
@@ -39,7 +39,7 @@ export function handleKey(e: KeyboardEvent): boolean {
     case 'backspace': if (!e.shiftKey || !t) return false; if (sql) cancelRun(t.id); else cancelTable(t.id); return true
     case 'f': if (!sql) return false; if (e.shiftKey) format(t.id); else find(); return true
     case 'h': if (sql) find(); return true
-    case 'p': return true // no printing of the window
+    case 'p': if (e.shiftKey) openTool({ kind: 'palette' }); return true // plain Ctrl+P would print the window
     default: return false
   }
 }

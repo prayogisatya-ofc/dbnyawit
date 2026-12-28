@@ -1,7 +1,7 @@
 import { CheckCircle2, LoaderCircle, OctagonAlert } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { api, toError, type AppError, type Engine, type Profile, type TestResult } from '../../bindings/api'
-import { connect, disconnect, reloadProfiles } from '../../app/actions'
+import { connect, disconnect, reloadProfiles, reviewHost } from '../../app/actions'
 import { Modal } from '../../components/Overlay'
 import { connected, get, set, useApp } from '../../stores/app'
 import { showError, toast } from '../../stores/ui'
@@ -10,11 +10,12 @@ import { duration } from '../results/cells'
 export const blank: Profile = {
   id: '', name: '', group: '', engine: 'mysql', host: 'localhost', port: 3306, database: '', user: 'root', savePassword: false, environment: 'development',
   environmentName: '', color: '', readOnly: false, tlsMode: 'verify', tlsCompat: '', tlsCaFile: '', tlsServerName: '', connectTimeout: 10, queryTimeout: 0, maxConns: 5, lastUsed: '',
+  sshHost: '', sshPort: 22, sshUser: '', sshAuth: 'password', sshKeyFile: '',
 }
 const PORTS: Record<Engine, number> = { mysql: 3306, mariadb: 3306, sqlserver: 1433 }
 const COLORS = ['', '#2563eb', '#16794b', '#a85a0a', '#b42318', '#7c3aed', '#0e7490']
 
-type Tab = 'general' | 'ssl' | 'advanced'
+type Tab = 'general' | 'ssl' | 'ssh' | 'advanced'
 export type Errors = Partial<Record<keyof Profile, string>>
 
 export function validate(p: Profile): Errors {
@@ -28,9 +29,15 @@ export function validate(p: Profile): Errors {
   if (!int(p.connectTimeout, 1, 300)) e.connectTimeout = '1 to 300 seconds'
   if (!int(p.queryTimeout, 0, 86400)) e.queryTimeout = '0 to 86400 seconds'
   if (!int(p.maxConns, 2, 50)) e.maxConns = '2 to 50'
+  if (p.sshHost.trim()) {
+    if (/[\s/?#@\\]/.test(p.sshHost.trim())) e.sshHost = 'Only a host name or address'
+    if (!int(p.sshPort, 1, 65535)) e.sshPort = '1 to 65535'
+    if (!p.sshUser) e.sshUser = 'Enter a user name'
+    if (p.sshAuth === 'key' && !p.sshKeyFile) e.sshKeyFile = 'Choose the private key'
+  }
   return e
 }
-const TAB_OF: Partial<Record<keyof Profile, Tab>> = { connectTimeout: 'advanced', queryTimeout: 'advanced', maxConns: 'advanced' }
+const TAB_OF: Partial<Record<keyof Profile, Tab>> = { sshHost: 'ssh', sshPort: 'ssh', sshUser: 'ssh', sshKeyFile: 'ssh', connectTimeout: 'advanced', queryTimeout: 'advanced', maxConns: 'advanced' }
 
 function Field({ label, error, hint, children, className = '' }: { label: string; error?: string; hint?: string; children: ReactNode; className?: string }) {
   return (
@@ -43,6 +50,7 @@ export function ConnectionDialog({ initial }: { initial: Partial<Profile> }) {
   const editing = !!initial.id
   const [p, setP] = useState<Profile>({ ...blank, ...initial })
   const [password, setPassword] = useState<string | null>(null) // null = not touched
+  const [ssh, setSsh] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('general')
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState<'' | 'test' | 'save'>('')
@@ -65,8 +73,11 @@ export function ConnectionDialog({ initial }: { initial: Partial<Profile> }) {
     const id = ++run.current
     setBusy('test')
     setResult(null)
-    const r = await api.testConnection(p, password).then((ok) => ({ ok }), (e) => ({ error: toError(e) }))
+    const once = () => api.testConnection(p, { password, ssh }).then((ok) => ({ ok, error: undefined }), (e) => ({ ok: undefined, error: toError(e) }))
+    let r = await once()
     if (id !== run.current) return // the form changed meanwhile
+    if (r.error?.code === 'ssh-host-unknown' && (await reviewHost(p, r.error).catch(() => false))) r = await once()
+    if (id !== run.current) return
     setBusy('')
     setResult(r)
   }
@@ -76,7 +87,7 @@ export function ConnectionDialog({ initial }: { initial: Partial<Profile> }) {
     setBusy('save')
     try {
       if (live && !(await disconnect(p.id))) return
-      const r = await api.saveProfile(p, password)
+      const r = await api.saveProfile(p, { password, ssh })
       if (r.warning) toast('warning', r.warning)
       await reloadProfiles()
       close()
@@ -87,9 +98,9 @@ export function ConnectionDialog({ initial }: { initial: Partial<Profile> }) {
       setBusy('')
     }
   }
-  const text = (k: 'name' | 'host' | 'user' | 'database' | 'group' | 'tlsServerName' | 'tlsCaFile' | 'environmentName') =>
+  const text = (k: 'name' | 'host' | 'user' | 'database' | 'group' | 'tlsServerName' | 'tlsCaFile' | 'environmentName' | 'sshHost' | 'sshUser' | 'sshKeyFile') =>
     ({ className: 'field', value: p[k], 'aria-invalid': !!errors[k], spellCheck: false, autoComplete: 'off', onChange: (e: { target: { value: string } }) => edit({ [k]: e.target.value }) })
-  const num = (k: 'port' | 'connectTimeout' | 'queryTimeout' | 'maxConns') =>
+  const num = (k: 'port' | 'sshPort' | 'connectTimeout' | 'queryTimeout' | 'maxConns') =>
     ({ className: 'field', inputMode: 'numeric' as const, value: Number.isNaN(p[k]) ? '' : p[k], 'aria-invalid': !!errors[k], onChange: (e: { target: { value: string } }) => edit({ [k]: /^\d+$/.test(e.target.value) ? Number(e.target.value) : NaN }) })
   const mssql = p.engine === 'sqlserver'
 
@@ -101,7 +112,7 @@ export function ConnectionDialog({ initial }: { initial: Partial<Profile> }) {
       <button className="btn btn-primary" disabled={busy === 'save'} onClick={() => void save(true)}>Save and connect</button>
     </>}>
       <div role="tablist" aria-label="Connection settings" className="flex border-b border-line -mt-2 mb-4">
-        {(['general', 'ssl', 'advanced'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className="subtab" onClick={() => setTab(t)}>{{ general: 'General', ssl: 'SSL/TLS', advanced: 'Advanced' }[t]}</button>)}
+        {(['general', 'ssl', 'ssh', 'advanced'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className="subtab" onClick={() => setTab(t)}>{{ general: 'General', ssl: 'SSL/TLS', ssh: 'SSH tunnel', advanced: 'Advanced' }[t]}</button>)}
       </div>
       <form className="min-h-80" onSubmit={(e) => { e.preventDefault(); void save(true) }}>
         <button type="submit" hidden />
@@ -146,6 +157,19 @@ export function ConnectionDialog({ initial }: { initial: Partial<Profile> }) {
           {p.tlsMode !== 'disabled' && <Field label="Old servers" hint="These settings allow weaker encryption. Use them only when the server cannot be upgraded.">
             <select className="field" value={p.tlsCompat} onChange={(e) => edit({ tlsCompat: e.target.value as Profile['tlsCompat'] })}>
               <option value="">Modern encryption only</option><option value="rsa">Allow RSA key exchange (MySQL 5.7)</option><option value="tls10">Allow TLS 1.0 and 1.1 (very old servers)</option></select></Field>}
+        </div>}
+        {tab === 'ssh' && <div className="grid grid-cols-6 gap-3">
+          <Field label="SSH host" error={errors.sshHost} hint="Leave empty to connect directly. The database host is then looked up from the SSH server." className="col-span-4"><input {...text('sshHost')} /></Field>
+          <Field label="SSH port" error={errors.sshPort} className="col-span-2"><input {...num('sshPort')} /></Field>
+          {p.sshHost.trim() && <>
+            <Field label="SSH user" error={errors.sshUser} className="col-span-3"><input {...text('sshUser')} /></Field>
+            <Field label="Log in with" className="col-span-3"><select className="field" value={p.sshAuth} onChange={(e) => edit({ sshAuth: e.target.value as Profile['sshAuth'] })}><option value="password">Password</option><option value="key">Private key</option></select></Field>
+            {p.sshAuth === 'key' && <Field label="Private key file" error={errors.sshKeyFile} className="col-span-6">
+              <span className="flex gap-2"><input {...text('sshKeyFile')} /><button type="button" className="btn" onClick={() => void api.pickKeyFile().then((f) => { if (f) edit({ sshKeyFile: f }) }, showError)}>Browse…</button></span></Field>}
+            <Field label={p.sshAuth === 'key' ? 'Key passphrase' : 'SSH password'} className="col-span-3" hint="Saved together with the database password, if you chose that."><input className="field" type="password" autoComplete="new-password" value={ssh ?? ''} placeholder={editing && initial.savePassword && initial.sshHost ? '(saved)' : ''} onChange={(e) => { setSsh(e.target.value); setResult(null) }} /></Field>
+            <div className="col-span-6 flex items-center gap-3"><p className="text-muted flex-1">The server's key is checked on every connection. A changed key is refused.</p>
+              <button type="button" className="btn" onClick={() => void api.forgetHost(p.sshHost.trim(), p.sshPort).then(() => toast('info', `The stored key of ${p.sshHost.trim()} was removed.`, 'You will be asked to review its key on the next connection.'), showError)}>Remove stored key</button></div>
+          </>}
         </div>}
         {tab === 'advanced' && <div className="grid grid-cols-2 gap-3">
           <Field label="Connect timeout (seconds)" error={errors.connectTimeout}><input {...num('connectTimeout')} /></Field>

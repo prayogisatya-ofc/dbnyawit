@@ -1,6 +1,6 @@
-import { api, copyText, toError, type BrowseRequest, type ObjectRef, type Profile, type SqlFile } from '../bindings/api'
+import { api, copyText, toError, type AppError, type BrowseRequest, type ObjectRef, type Profile, type SqlFile, type Typed } from '../bindings/api'
 import { activeTab, adoptJob, connected, get, isBusy, patchTab, set, type SqlTab, type Tab, type TableTab } from '../stores/app'
-import { ask, CANCEL, showError, toast } from '../stores/ui'
+import { ask, CANCEL, openTool, showError, toast } from '../stores/ui'
 import { editorOf, markSaved } from './editors'
 
 let seq = 0
@@ -10,33 +10,48 @@ const guard = <A extends unknown[]>(f: (...a: A) => Promise<unknown>) => (...a: 
 
 // ---- connections ----
 
+/** Shows an unknown SSH host key. True when the user trusts it and it is stored. */
+export async function reviewHost(p: Profile, e: AppError): Promise<boolean> {
+  const a = await ask({
+    title: 'Trust this SSH server?', severity: 'warning', body: `${e.message}. Compare this fingerprint with the one its administrator gave you.`, detail: e.hint,
+    choices: [CANCEL, { id: 'ok', label: 'Trust and continue', kind: 'primary' }],
+  })
+  if (a.id !== 'ok') return false
+  await api.trustHost(p.sshHost, p.sshPort, e.hint?.split(' ').pop() ?? '')
+  return true
+}
+
 export async function connect(profileId: string): Promise<boolean> {
   const p = get().profiles.find((x) => x.id === profileId)
   if (!p) return false
-  let password: string | null = null
+  const typed: Typed = { password: null, ssh: null }
   for (;;) {
     try {
-      const s = await api.connect(profileId, password)
+      const s = await api.connect(profileId, typed)
       set((a) => ({ conns: { ...a.conns, [profileId]: s } }))
       return true
     } catch (e) {
       const err = toError(e)
-      if (err.code !== 'password-required' && err.code !== 'authentication') {
+      const ssh = err.code === 'ssh-password-required' || (err.code === 'authentication' && err.message.includes('SSH'))
+      let go: boolean
+      if (err.code === 'ssh-host-unknown') go = await reviewHost(p, err)
+      else if (ssh || err.code === 'password-required' || err.code === 'authentication') {
+        const wrong = err.code === 'authentication'
+        const a = await ask({
+          title: `Connect to ${p.name}`, body: wrong || ssh ? err.message : `Password for ${p.user} on ${p.host}:${p.port}`, severity: wrong ? 'warning' : undefined,
+          input: { label: ssh ? (p.sshAuth === 'key' ? 'SSH key passphrase' : 'SSH password') : 'Password', type: 'password' },
+          choices: [CANCEL, { id: 'ok', label: 'Connect', kind: 'primary' }],
+        })
+        go = a.id === 'ok'
+        if (go) typed[ssh ? 'ssh' : 'password'] = a.text
+      } else {
         showError(e)
         return false
       }
-      const a = await ask({
-        title: `Connect to ${p.name}`,
-        body: err.code === 'authentication' ? err.message : `Password for ${p.user} on ${p.host}:${p.port}`,
-        severity: err.code === 'authentication' ? 'warning' : undefined,
-        input: { label: 'Password', type: 'password' },
-        choices: [CANCEL, { id: 'ok', label: 'Connect', kind: 'primary' }],
-      })
-      if (a.id !== 'ok') {
+      if (!go) {
         set((x) => ({ conns: { ...x.conns, [profileId]: { profileId, status: 'disconnected', info: null, error: null, readOnly: p.readOnly, unlockedUntil: '' } } }))
         return false
       }
-      password = a.text
     }
   }
 }
@@ -217,6 +232,7 @@ export async function openPath(path: string) {
     f = await api.openSqlFile(path, '')
   } catch (e) {
     const err = toError(e)
+    if (err.code === 'unsupported' && err.message.includes('editor opens')) return runFile(path)
     if (err.hint !== 'choose-encoding') throw e
     const a = await ask({ title: 'Choose the file encoding', body: err.message, choices: [CANCEL, ...ENCODINGS.map(([id, label]) => ({ id, label }))] })
     if (a.id === 'cancel') return
@@ -226,6 +242,56 @@ export async function openPath(path: string) {
   set({ recent: await api.recentFiles() })
   if (f.mixedEol) toast('warning', `${f.name} mixes line ending styles. Saving will use ${f.eol.toUpperCase()} everywhere.`)
 }
+
+const target = () => {
+  const s = get(), t = activeTab(s), profileId = t?.profileId || s.profiles.find((p) => connected(s, p.id))?.id || ''
+  return { profileId, database: t?.profileId === profileId ? (t.type === 'sql' ? t.database : t.ref.database) : (s.conns[profileId]?.info?.database ?? '') }
+}
+
+/** Runs a SQL file without opening it; also offered for files too large for the editor. */
+export const runFile = guard(async (path?: string) => {
+  const p = path ?? (await api.pickSqlFile())
+  if (p) openTool({ kind: 'script', path: p, ...target() })
+})
+
+export const importInto = guard(async (profileId: string, ref: ObjectRef) => {
+  const path = await api.pickDataFile()
+  if (path) openTool({ kind: 'import', profileId, ref, path })
+})
+
+export const explain = guard(async (id: string) => {
+  const t = get().tabs.find((x) => x.id === id), view = editorOf(id)
+  if (!t || t.type !== 'sql' || !view) return
+  if (!connected(get(), t.profileId) && !(await connect(t.profileId))) return
+  const sel = view.state.selection.main
+  const text = sel.empty ? view.state.doc.toString() : view.state.sliceDoc(sel.from, sel.to)
+  openTool({ kind: 'plan', table: await api.explain(t.profileId, t.database, text, sel.empty ? sel.head : 0) })
+})
+
+export const keepQuery = guard(async (id: string) => {
+  const t = get().tabs.find((x) => x.id === id), view = editorOf(id)
+  if (!t || t.type !== 'sql' || !view) return
+  const sel = view.state.selection.main
+  const sql = sel.empty ? view.state.doc.toString() : view.state.sliceDoc(sel.from, sel.to)
+  if (!sql.trim()) return toast('info', 'There is no SQL to save.')
+  const a = await ask({ title: 'Save query', body: 'The text is stored on this computer, unencrypted.', input: { label: 'Title', initial: t.title }, choices: [CANCEL, { id: 'ok', label: 'Save query', kind: 'primary' }] })
+  if (a.id !== 'ok') return
+  if ((await api.savedQueries()).some((q) => q.title === a.text.trim())) {
+    const b = await ask({ title: 'Replace the saved query?', body: `A query named ${a.text.trim()} exists already.`, choices: [CANCEL, { id: 'ok', label: 'Replace', kind: 'danger' }] })
+    if (b.id !== 'ok') return
+  }
+  const q = await api.saveQuery({ id: '', title: a.text, sql, dialect: get().profiles.find((p) => p.id === t.profileId)?.engine ?? '', updated: '' })
+  toast('info', `Saved as ${q.title}.`)
+})
+
+export const exportProfiles = guard(async () => {
+  const p = await api.exportProfiles()
+  if (p) toast('info', `Connections exported to ${p}`, 'Passwords are not included.')
+})
+export const importProfiles = guard(async () => {
+  const n = await api.importProfiles()
+  if (n) { await reloadProfiles(); toast('info', `${n} ${n === 1 ? 'connection' : 'connections'} imported.`, 'Enter the passwords when you connect.') }
+})
 
 export const openFile = guard(async () => {
   const p = await api.pickSqlFile()
@@ -504,3 +570,5 @@ export const cancelTable = guard(async (id: string) => {
   const t = get().tabs.find((x) => x.id === id)
   if (t?.job && isBusy(t.job)) await api.cancelJob(t.job.id)
 })
+
+export const cancelTransfer = guard((id: string) => api.cancelTransfer(id))

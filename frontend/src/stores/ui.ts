@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { toError, type AppError } from '../bindings/api'
+import { toError, type AppError, type InfoTable, type ObjectRef, type Transfer } from '../bindings/api'
 
 export interface Choice { id: string; label: string; kind?: 'primary' | 'danger' }
 export interface Dialog {
@@ -15,12 +15,20 @@ export interface Dialog {
 export interface Answer { id: string; text: string; checked: boolean }
 export interface Toast { id: number; severity: 'info' | 'warning' | 'error'; text: string; hint?: string }
 
+/** Larger windows; only one is open. */
+export type Tool =
+  | { kind: 'import'; profileId: string; ref: ObjectRef; path: string } | { kind: 'script'; path: string; profileId: string; database: string }
+  | { kind: 'plan'; table: InfoTable } | { kind: 'sessions'; profileId: string } | { kind: 'diagram'; profileId: string; database: string; schema: string }
+  | { kind: 'palette' } | { kind: 'saved' } | { kind: 'report'; transfer: Transfer }
+
 interface UiState {
+  tool: Tool | null
   dialog: (Dialog & { resolve: (a: Answer) => void }) | null
   toasts: Toast[]
   panel: null | 'settings' | 'history' | 'shortcuts'
 }
-export const useUi = create<UiState>(() => ({ dialog: null, toasts: [], panel: null }))
+export const useUi = create<UiState>(() => ({ dialog: null, toasts: [], panel: null, tool: null }))
+export const openTool = (tool: Tool | null) => useUi.setState({ tool })
 
 const queue: (() => void)[] = []
 

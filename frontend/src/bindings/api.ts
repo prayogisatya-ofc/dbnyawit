@@ -12,7 +12,10 @@ export interface Profile {
   savePassword: boolean; environment: Environment; environmentName: string; color: string; readOnly: boolean
   tlsMode: 'verify' | 'insecure' | 'disabled'; tlsCompat: '' | 'rsa' | 'tls10'; tlsCaFile: string; tlsServerName: string
   connectTimeout: number; queryTimeout: number; maxConns: number; lastUsed: string
+  sshHost: string; sshPort: number; sshUser: string; sshAuth: 'password' | 'key'; sshKeyFile: string
 }
+/** Secrets typed by the user; null when a field was not touched. */
+export interface Typed { password: string | null; ssh: string | null }
 export interface AppError {
   code: string; message: string; engineCode?: number; sqlState?: string; line?: number; batch?: number; hint?: string
 }
@@ -71,9 +74,18 @@ export interface EditValue { column: string; text: string | null }
 export interface Change { kind: 'insert' | 'update' | 'delete'; original: EditValue[]; set: EditValue[] }
 export interface EditRequest { ref: ObjectRef; changes: Change[] }
 export interface EditPreview { token: string; target: string; sql: string[]; warnings: string[] }
-export interface CsvOptions { delimiter: string; header: boolean; null: string; bom: boolean; raw: boolean }
+export interface ExportOptions { format: 'csv' | 'json' | 'xlsx' | 'sql'; delimiter: string; header: boolean; null: string; bom: boolean; raw: boolean; structure: boolean; data: boolean }
+export interface Problem { line: number; text: string }
+export interface Scan { token: string; units: number; writes: number; unknown: number; reasons: Problem[]; danger: number; encoding: string }
+export interface ImportSource { format: string; delimiter: string; encoding: string; header: boolean; null: string; unguard: boolean; sheet: string }
+export interface ImportPreview { format: string; columns: string[]; rows: Cell[][]; sheets: string[]; problem: string }
+export interface ImportOptions { source: ImportSource; mapping: { source: number; column: string }[]; batch: number; skip: boolean; atomic: boolean; check: boolean }
+export interface Script { path: string; encoding: string; database: string; continue: boolean }
+export interface InfoTable { columns: ResultColumn[]; rows: Cell[][]; note: string }
+export interface SavedQuery { id: string; title: string; sql: string; dialect: string; updated: string }
 export interface Transfer {
-  id: string; state: 'running' | 'completed' | 'failed' | 'cancelled'; path: string; source: string; rows: number; bytes: number
+  id: string; kind: 'export' | 'import' | 'check' | 'scan' | 'script'; profileId: string; failed: number; total: number; notes: string[]; problems: Problem[]; scan: Scan | null
+  state: 'running' | 'completed' | 'failed' | 'cancelled'; path: string; source: string; rows: number; bytes: number
   guarded: number; shortened: number; elapsedMs: number; error: AppError | null
 }
 export interface SqlFile { path: string; name: string; text: string; encoding: string; eol: string; mixedEol: boolean; version: string }
@@ -121,14 +133,27 @@ async function call<T>(method: string, ...args: unknown[]): Promise<T> {
 export const api = {
   boot: () => call<Boot>('Boot'),
   listProfiles: () => call<Profile[]>('ListProfiles'),
-  saveProfile: (p: Profile, password: string | null) => call<{ profile: Profile; warning: string }>('SaveProfile', p, password),
+  saveProfile: (p: Profile, typed: Typed) => call<{ profile: Profile; warning: string }>('SaveProfile', p, typed),
   duplicateProfile: (id: string) => call<Profile>('DuplicateProfile', id),
   deleteProfile: (id: string) => call<void>('DeleteProfile', id),
-  testConnection: (p: Profile, password: string | null) => call<TestResult>('TestConnection', p, password),
-  connect: (id: string, password: string | null) => call<ConnState>('Connect', id, password),
+  testConnection: (p: Profile, typed: Typed) => call<TestResult>('TestConnection', p, typed),
+  connect: (id: string, typed: Typed) => call<ConnState>('Connect', id, typed),
   disconnect: (id: string) => call<void>('Disconnect', id),
   unlockWrites: (id: string, name: string) => call<ConnState>('UnlockWrites', id, name),
   lockWrites: (id: string) => call<ConnState>('LockWrites', id),
+  trustHost: (host: string, port: number, fingerprint: string) => call<void>('TrustHost', host, port, fingerprint),
+  forgetHost: (host: string, port: number) => call<void>('ForgetHost', host, port),
+  pickKeyFile: () => call<string>('PickKeyFile'),
+  exportProfiles: () => call<string>('ExportProfiles'),
+  importProfiles: () => call<number>('ImportProfiles'),
+  diagnostics: () => call<string>('Diagnostics'),
+  serverSessions: (id: string) => call<InfoTable>('ServerSessions', id),
+  explain: (id: string, db: string, sql: string, cursor: number) => call<InfoTable>('Explain', id, db, sql, cursor),
+  diagram: (id: string, db: string, schema: string, tables: string[]) => call<Structure[]>('Diagram', id, db, schema, tables),
+  saveDiagram: (name: string, svg: string) => call<string>('SaveDiagram', name, svg),
+  savedQueries: () => call<SavedQuery[]>('SavedQueries'),
+  saveQuery: (q: SavedQuery) => call<SavedQuery>('SaveQuery', q),
+  deleteQuery: (id: string) => call<void>('DeleteQuery', id),
   pickCAFile: () => call<string>('PickCAFile'),
   databases: (id: string, refresh: boolean) => call<Listing<string>>('Databases', id, refresh),
   schemas: (id: string, db: string, refresh: boolean) => call<Listing<string>>('Schemas', id, db, refresh),
@@ -154,10 +179,16 @@ export const api = {
   generateDdl: (profileId: string, ref: ObjectRef, op: DesignOp) => call<string[]>('GenerateDDL', profileId, ref, op),
   reviewChanges: (profileId: string, r: EditRequest) => call<EditPreview>('ReviewChanges', profileId, r),
   applyChanges: (profileId: string, r: EditRequest, token: string) => call<number>('ApplyChanges', profileId, r, token),
-  exportResult: (r: { jobId: string; result: number; rows: number[] | null; name: string; csv: CsvOptions }) =>
+  exportResult: (r: { jobId: string; result: number; rows: number[] | null; name: string; csv: ExportOptions }) =>
     call<Transfer | null>('ExportResult', r),
-  exportTable: (profileId: string, r: BrowseRequest, o: CsvOptions) => call<Transfer | null>('ExportTable', profileId, r, o),
+  exportTable: (profileId: string, r: BrowseRequest, o: ExportOptions) => call<Transfer | null>('ExportTable', profileId, r, o),
   cancelTransfer: (id: string) => call<void>('CancelTransfer', id),
+  pickDataFile: () => call<string>('PickDataFile'),
+  previewImport: (path: string, s: ImportSource) => call<ImportPreview>('PreviewImport', path, s),
+  importData: (id: string, ref: ObjectRef, path: string, o: ImportOptions) => call<Transfer>('ImportData', id, ref, path, o),
+  previewSqlFile: (path: string, encoding: string) => call<{ name: string; size: number; encoding: string; text: string }>('PreviewSQLFile', path, encoding),
+  scanScript: (id: string, x: Script) => call<Transfer>('ScanScript', id, x),
+  runScript: (id: string, x: Script, token: string) => call<Transfer>('RunScript', id, x, token),
   pickSqlFile: () => call<string>('PickSQLFile'),
   openSqlFile: (path: string, encoding: string) => call<SqlFile>('OpenSQLFile', path, encoding),
   saveSqlFile: (f: SqlFile, overwrite: boolean) => call<SqlFile | null>('SaveSQLFile', f, overwrite),

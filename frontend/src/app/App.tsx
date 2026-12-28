@@ -2,18 +2,21 @@ import { Circle, FilePlus2, FolderOpen, History, Lock, LockOpen, Plus, Save, Set
 import { useEffect, useRef, useState } from 'react'
 import { api, on, type ConnState, type Job, type Transfer } from '../bindings/api'
 import { DialogHost, Toasts } from '../components/Overlay'
+import { Boundary } from '../components/Boundary'
 import { MenuHost, showMenu, type MenuEntry } from '../components/Menu'
 import { Splitter } from '../components/Splitter'
 import { DesignDialog } from '../features/table-designer/DesignDialog'
+import { Tools } from '../features/Tools'
+import { progress, report } from '../features/transfer/report'
 import { ConnectionDialog } from '../features/connections/ConnectionDialog'
 import { Explorer } from '../features/explorer/Explorer'
-import { bytes, rowsText } from '../features/results/cells'
+import { rowsText } from '../features/results/cells'
 import { Panels } from '../features/settings/Panels'
 import { Elapsed, SqlTabView } from '../features/sql-editor/SqlTabView'
 import { TableTabView } from '../features/table-viewer/TableTabView'
 import { activeTab, applyJob, envLabel, get, isBusy, isFinal, set, useApp, type Tab } from '../stores/app'
-import { showError, toast } from '../stores/ui'
-import { cancelRun, checkExternalChange, closeTab, lockWrites, mayCheck, newSql, openFile, openRecent, persistTabs, renameTab, requestQuit, restoreTabs, run, save, unlockWrites } from './actions'
+import { openTool, showError } from '../stores/ui'
+import { cancelRun, checkExternalChange, closeTab, lockWrites, mayCheck, newSql, explain, exportProfiles, importProfiles, keepQuery, openFile, openRecent, persistTabs, renameTab, requestQuit, restoreTabs, run, runFile, save, unlockWrites } from './actions'
 import { handleKey, openPanel } from './shortcuts'
 
 let started = false
@@ -28,11 +31,7 @@ async function start() {
   on<Transfer>('transfer', (t) => {
     set((s) => ({ transfers: s.transfers.some((x) => x.id === t.id) ? s.transfers.map((x) => (x.id === t.id ? t : x)) : [...s.transfers, t] }))
     if (t.state === 'running') return
-    if (t.state === 'completed') {
-      const notes = [t.guarded > 0 && `${t.guarded.toLocaleString()} values that look like formulas were prefixed with an apostrophe.`, t.shortened > 0 && `${t.shortened.toLocaleString()} values were longer than what was loaded and are cut off in the file. Export the table instead.`].filter(Boolean).join(' ')
-      toast(t.shortened ? 'warning' : 'info', `Exported ${rowsText(t.rows)} (${bytes(t.bytes)}) to ${t.path}`, notes || undefined)
-    } else if (t.state === 'cancelled') toast('info', 'Export cancelled. The unfinished file was removed.')
-    else if (t.error) showError(t.error)
+    report(t)
     setTimeout(() => set((s) => ({ transfers: s.transfers.filter((x) => x.id !== t.id) })), 4000)
   })
   on('close-request', () => void requestQuit().catch(showError))
@@ -67,12 +66,17 @@ function MenuBar() {
       <button className="tool" aria-haspopup="menu" onClick={(e) => at(e, [
         { label: 'New SQL tab', hint: 'Ctrl+N', run: () => void newSql() }, { label: 'New connection…', run: () => set({ editing: {} }) }, null,
         { label: 'Open SQL file…', hint: 'Ctrl+O', run: () => openFile() }, ...recent.slice(0, 8).map((r) => ({ label: r.path.length > 60 ? '…' + r.path.slice(-58) : r.path, run: () => openRecent(r.path) })), null,
+        { label: 'Run SQL file…', run: () => runFile() }, null,
         { label: 'Save', hint: 'Ctrl+S', disabled: !sql, why: 'No SQL tab is active', run: () => void save(tab!.id) }, { label: 'Save as…', hint: 'Ctrl+Shift+S', disabled: !sql, why: 'No SQL tab is active', run: () => void save(tab!.id, true) }, null,
+        { label: 'Export connections…', run: () => exportProfiles() }, { label: 'Import connections…', run: () => importProfiles() }, null,
         { label: 'Quit', run: () => void requestQuit().catch(showError) }])}>File</button>
       <button className="tool" aria-haspopup="menu" onClick={(e) => at(e, [
         { label: 'Run', hint: 'Ctrl+Enter', disabled: !sql, why: 'No SQL tab is active', run: () => void run(tab!.id, false) }, { label: 'Run script', hint: 'Ctrl+Shift+Enter', disabled: !sql, why: 'No SQL tab is active', run: () => void run(tab!.id, true) },
-        { label: 'Stop', hint: 'Ctrl+Shift+Backspace', disabled: !sql || !isBusy(tab.job), why: 'Nothing is running', run: () => cancelRun(tab!.id) }, null, { label: 'Query history…', run: () => openPanel('history') }])}>Query</button>
+        { label: 'Stop', hint: 'Ctrl+Shift+Backspace', disabled: !sql || !isBusy(tab.job), why: 'Nothing is running', run: () => cancelRun(tab!.id) },
+        { label: 'Show estimated plan', disabled: !sql, why: 'No SQL tab is active', run: () => explain(tab!.id) }, null, { label: 'Save query…', disabled: !sql, why: 'No SQL tab is active', run: () => keepQuery(tab!.id) },
+        { label: 'Saved queries…', run: () => openTool({ kind: 'saved' }) }, { label: 'Query history…', run: () => openPanel('history') }])}>Query</button>
       <button className="tool" aria-haspopup="menu" onClick={(e) => at(e, [
+        { label: 'All commands…', hint: 'Ctrl+Shift+P', run: () => openTool({ kind: 'palette' }) }, null,
         { label: 'Reset panel sizes', run: () => void api.updateSettings({ ...get().settings, explorerWidth: 270, editorRatio: 0.45 }).then((settings) => set({ settings }), showError) },
         { label: 'Keyboard shortcuts', run: () => openPanel('shortcuts') }, { label: 'Settings…', run: () => openPanel('settings') }])}>View</button>
       <span className="w-px h-5 bg-line mx-1" />
@@ -151,7 +155,7 @@ function StatusBar() {
       <span>{!tab ? 'Ready' : !tab.profileId ? 'No connection' : c?.status === 'connected' ? `${c.info?.product} ${c.info?.version}, ${c.info?.encrypted ? 'encrypted' : 'not encrypted'}` : (c?.status ?? 'disconnected')}</span>
       {job && <span role="status">{isFinal(job) ? { completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled', 'unknown-outcome': 'Outcome unknown' }[job.state as 'completed'] : 'Running'}, <Elapsed job={job} />{job.results.length > 0 && `, ${rowsText(rows)} loaded`}</span>}
       <span className="flex-1" />
-      {transfers.filter((t) => t.state === 'running').map((t) => <span key={t.id} className="flex items-center gap-2">Exporting {t.source}: {rowsText(t.rows)}, {bytes(t.bytes)}<button className="underline" onClick={() => void api.cancelTransfer(t.id).catch(showError)}>Cancel</button></span>)}
+      {transfers.filter((t) => t.state === 'running').map((t) => <span key={t.id} className="flex items-center gap-2">{progress(t)}<button className="underline" onClick={() => void api.cancelTransfer(t.id).catch(showError)}>Cancel</button></span>)}
       {tab?.type === 'sql' && tab.file && <span>{tab.file.encoding.toUpperCase()}, {tab.file.eol.toUpperCase()}</span>}
     </footer>
   )
@@ -197,18 +201,18 @@ export function App() {
     <div className="flex flex-col h-full">
       <MenuBar />
       <div className="flex flex-1 min-h-0">
-        <aside style={{ width }} className="shrink-0 min-h-0"><Explorer /></aside>
+        <aside style={{ width }} className="shrink-0 min-h-0"><Boundary name="The explorer"><Explorer /></Boundary></aside>
         <Splitter axis="x" label="Resize explorer" onDrag={(d) => setWidth((w) => w + d)} onEnd={saveLayout} onReset={() => { setWidth(() => 270); saveLayout() }} />
         <main className="flex flex-col flex-1 min-w-0 bg-panel">
           {tabs.length > 0 && <TabBar />}
           <ContextBar />
-          <div className="flex-1 min-h-0">{tabs.length === 0 ? <Welcome /> : tabs.map((t) => (t.type === 'sql' ? <SqlTabView key={t.id} tab={t} active={t.id === active} /> : <TableTabView key={t.id} tab={t} active={t.id === active} />))}</div>
+          <div className="flex-1 min-h-0">{tabs.length === 0 ? <Welcome /> : tabs.map((t) => <Boundary key={t.id} name={t.title}>{t.type === 'sql' ? <SqlTabView tab={t} active={t.id === active} /> : <TableTabView tab={t} active={t.id === active} />}</Boundary>)}</div>
         </main>
       </div>
       <StatusBar />
-      {designing && <DesignDialog d={designing} />}
-      {editing && <ConnectionDialog key={editing.id ?? 'new'} initial={editing} />}
-      <Panels /><MenuHost /><DialogHost /><Toasts />
+      {designing && <Boundary name="The designer" onClose={() => set({ designing: null })}><DesignDialog d={designing} /></Boundary>}
+      {editing && <Boundary key={editing.id ?? 'new'} name="The connection dialog" onClose={() => set({ editing: null })}><ConnectionDialog initial={editing} /></Boundary>}
+      <Tools /><Panels /><MenuHost /><DialogHost /><Toasts />
     </div>
   )
 }

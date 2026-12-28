@@ -2,10 +2,10 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { ChevronDown, ChevronRight, Database, Eye, Folder, FunctionSquare, Layers, LoaderCircle, Plus, Search, Server, Table2, TriangleAlert, Workflow, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { api, toError, type AppError, type DesignKind, type ObjectKind, type ObjectRef, type Profile } from '../../bindings/api'
-import { connect, copy, deleteProfile, disconnect, duplicateProfile, generateSelect, lockWrites, newSql, openTable, unlockWrites } from '../../app/actions'
+import { connect, copy, deleteProfile, disconnect, duplicateProfile, generateSelect, importInto, lockWrites, newSql, openTable, unlockWrites } from '../../app/actions'
 import { showMenu, type MenuEntry } from '../../components/Menu'
 import { envLabel, set, useApp } from '../../stores/app'
-import { showError } from '../../stores/ui'
+import { openTool, showError } from '../../stores/ui'
 
 interface Node {
   key: string; label: string; icon: LucideIcon; kind: 'group' | 'profile' | 'database' | 'schema' | 'folder' | 'object'
@@ -137,13 +137,14 @@ export function Explorer() {
         { label: 'Show definition', run: () => openTable(p.id, ref, 'ddl') },
         ...(data ? [{ label: 'Generate SELECT', run: () => generateSelect(p.id, ref) }] : []),
         null, { label: 'Copy name', run: () => copy(ref.name, 'Name') },
-        ...(ref.kind === 'table' ? [null, { label: 'Rename table…', run: design('rename-table', ref) }, { label: 'Empty table…', danger: true, run: design('truncate-table', ref) }, { label: 'Drop table…', danger: true, run: design('drop-table', ref) }] : []),
+        ...(ref.kind === 'table' ? [null, { label: 'Import data…', run: () => importInto(p.id, ref) }, { label: 'Rename table…', run: design('rename-table', ref) }, { label: 'Empty table…', danger: true, run: design('truncate-table', ref) }, { label: 'Drop table…', danger: true, run: design('drop-table', ref) }] : []),
       ]
     }
     const refresh = { label: 'Refresh', hint: 'F5', disabled: !live, why: 'Not connected', run: () => void load(n, true).then(() => setOpen((o) => ({ ...o, [n.key]: true }))) }
     if (n.kind !== 'profile') return [
       ...(n.kind === 'database' ? [{ label: 'New SQL tab here', run: () => void newSql({ profileId: p.id, database: n.database }) }] : []), refresh,
       ...(n.kind === 'database' || n.kind === 'schema' ? [null, { label: 'Copy name', run: () => copy(n.label, 'Name') }] : []),
+      ...(n.kind === 'schema' || (n.kind === 'database' && !c?.info?.capabilities.schemas) ? [{ label: 'Diagram…', run: () => openTool({ kind: 'diagram', profileId: p.id, database: n.database!, schema: n.schema ?? '' }) }] : []),
       ...(n.objects === 'table' ? [{ label: 'New table…', run: design('create-table') }] : []),
       ...(n.kind === 'database' && c?.info?.capabilities.schemas ? [{ label: 'New schema…', run: design('create-schema') }] : []),
       ...(n.kind === 'database' || n.kind === 'schema' ? [{ label: `Drop ${n.kind}…`, danger: true, run: () => set({ designing: { profileId: p.id, kind: n.kind === 'database' ? 'drop-database' : 'drop-schema', name: n.label, ref: { database: n.database!, schema: '', name: '', kind: 'table' } } }) }] : []),
@@ -151,7 +152,7 @@ export function Explorer() {
     return [
       live ? { label: 'Disconnect', run: () => void disconnect(p.id).catch(showError) } : { label: 'Connect', disabled: c?.status === 'connecting', run: () => void toggle(n, true) },
       ...(live ? [{ label: 'Reconnect', run: () => void disconnect(p.id).then((ok) => (ok ? toggle(n, true) : undefined)).catch(showError) }] : []),
-      { label: 'New SQL tab', run: () => void newSql({ profileId: p.id, database: c?.info?.database ?? p.database }) }, { label: 'New database…', disabled: !live, why: 'Not connected', run: design('create-database') }, refresh,
+      { label: 'New SQL tab', run: () => void newSql({ profileId: p.id, database: c?.info?.database ?? p.database }) }, { label: 'New database…', disabled: !live, why: 'Not connected', run: design('create-database') }, { label: 'Server sessions…', disabled: !live, why: 'Not connected', run: () => openTool({ kind: 'sessions', profileId: p.id }) }, refresh,
       ...(live && p.readOnly ? [null, c.readOnly ? { label: 'Unlock writes…', danger: true, run: () => void unlockWrites(p.id) } : { label: 'Lock writes', run: () => lockWrites(p.id) }] : []),
       null, { label: 'Edit…', run: () => set({ editing: p }) }, { label: 'Duplicate', run: () => duplicateProfile(p.id) }, { label: 'Delete…', danger: true, run: () => deleteProfile(p) },
     ]

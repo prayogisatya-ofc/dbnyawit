@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Filter as FilterIcon, MoreHorizontal, Plus, RefreshCw, Square, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import { api, type Column, type DesignKind, type Filter, type FilterOp, type Structure } from '../../bindings/api'
-import { browse, cancelTable, copy, countRows, newSql, unlockWrites } from '../../app/actions'
+import { browse, cancelTable, copy, countRows, importInto, newSql, unlockWrites } from '../../app/actions'
 import { connected, errorText, isBusy, isFinal, patchTab, set, useApp, type Design, type TableTab } from '../../stores/app'
 import { showMenu, type MenuEntry } from '../../components/Menu'
 import { ask, CANCEL, showError, toast } from '../../stores/ui'
@@ -123,7 +123,7 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
       <div className="flex items-center gap-1 px-2 h-10 border-b border-line shrink-0">
         <button className="tool" title="Refresh (F5)" disabled={isBusy(job)} onClick={() => browse(tab.id)}><RefreshCw size={14} />Refresh</button>
         <button className="tool" aria-pressed={filtering} disabled={!structure} onClick={() => setFiltering(!filtering)}><FilterIcon size={14} />Filter{request.filters.length > 0 && ` (${request.filters.length})`}</button>
-        <button className="tool" disabled={!shown || !r?.rowCount} onClick={() => setExporting(true)}>Export…</button>
+        <button className="tool" disabled={!shown || !r?.rowCount} onClick={() => setExporting(true)}>Export…</button>{tab.ref.kind === 'table' && <button className="tool" onClick={() => importInto(tab.profileId, tab.ref)}>Import…</button>}
         {canAdd && <button className="tool" disabled={!shown} onClick={() => setEdits((e) => ({ ...e, added: [...e.added, new Map()] }))}><Plus size={14} />Add row</button>}
         {pending > 0 && <><button className="btn btn-primary" disabled={applying} onClick={() => void apply()}>Review and save ({pending})…</button><button className="btn" disabled={applying} onClick={() => setEdits(none())}>Discard</button></>}
         {isBusy(job) && <button className="tool" onClick={() => cancelTable(tab.id)}><Square size={12} />Stop</button>}
@@ -144,7 +144,7 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
         {isBusy(job) && <p className="p-4 text-muted">Loading… <Elapsed job={job!} /></p>}
       </div>
       {exporting && r && <ExportDialog onClose={() => setExporting(false)} scopes={[
-        { id: 'table', label: request.filters.length ? 'Every row that matches the filter, read from the server' : 'The whole table, read from the server', start: (o) => api.exportTable(tab.profileId, request, o) },
+        { id: 'table', table: tab.ref.kind === 'table', label: request.filters.length ? 'Every row that matches the filter, read from the server' : 'The whole table, read from the server', start: (o) => api.exportTable(tab.profileId, request, o) },
         { id: 'page', label: `This page (${r.rowCount.toLocaleString()} rows)`, start: (csv) => api.exportResult({ jobId: job!.id, result: 0, rows: null, name: tab.title, csv }) },
         ...(rows ? [{ id: 'sel', label: `${rows.length.toLocaleString()} selected rows`, start: (csv: Parameters<typeof api.exportTable>[2]) => api.exportResult({ jobId: job!.id, result: 0, rows, name: tab.title, csv }) }] : []),
       ]} />}
