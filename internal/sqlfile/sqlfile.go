@@ -1,0 +1,216 @@
+// Package sqlfile reads and writes SQL files without losing their encoding
+// or line endings.
+package sqlfile
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/encoding/unicode"
+
+	"dbnyawit/internal/domain"
+)
+
+// MaxSize is the largest file the editor opens.
+const MaxSize = 20 << 20
+
+type File struct {
+	Path     string `json:"path"`
+	Name     string `json:"name"`
+	Text     string `json:"text"` // line breaks are always \n
+	Encoding string `json:"encoding"`
+	EOL      string `json:"eol"`      // lf or crlf
+	MixedEOL bool   `json:"mixedEol"` // saving makes them uniform
+	Version  string `json:"version"`  // content hash, detects outside changes
+}
+
+var encodings = map[string]encoding.Encoding{
+	"utf-16le":     unicode.UTF16(unicode.LittleEndian, unicode.UseBOM),
+	"utf-16be":     unicode.UTF16(unicode.BigEndian, unicode.UseBOM),
+	"windows-1252": charmap.Windows1252,
+	"iso-8859-1":   charmap.ISO8859_1,
+}
+
+func version(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+
+func fileErr(err error, doing string) error {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return domain.WrapError(domain.CodeConflict, err, "The file no longer exists")
+	case errors.Is(err, fs.ErrPermission):
+		return domain.WrapError(domain.CodePermission, err, "You do not have permission to %s this file", doing)
+	}
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return domain.WrapError(domain.CodeInternal, err, "Cannot %s the file: %v", doing, pe.Err)
+	}
+	return domain.WrapError(domain.CodeInternal, err, "Cannot %s the file: %v", doing, err)
+}
+
+// Open detects UTF-8, UTF-8 with BOM and UTF-16 with BOM. Anything else needs
+// enc, chosen by the user: guessing could corrupt the file on save.
+func Open(path, enc string) (*File, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, fileErr(err, "open")
+	}
+	if !st.Mode().IsRegular() {
+		return nil, domain.NewError(domain.CodeValidation, "This is not a regular file")
+	}
+	if st.Size() > MaxSize {
+		return nil, domain.NewError(domain.CodeUnsupported, "The file is %.1f MiB. The editor opens files up to %d MiB.", float64(st.Size())/(1<<20), MaxSize>>20)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fileErr(err, "open")
+	}
+	f := &File{Path: path, Name: filepath.Base(path), Encoding: enc, Version: version(raw)}
+	body := raw
+	if enc == "" {
+		switch {
+		case bytes.HasPrefix(raw, []byte{0xEF, 0xBB, 0xBF}):
+			f.Encoding = "utf-8-bom"
+		case bytes.HasPrefix(raw, []byte{0xFF, 0xFE}):
+			f.Encoding = "utf-16le"
+		case bytes.HasPrefix(raw, []byte{0xFE, 0xFF}):
+			f.Encoding = "utf-16be"
+		default:
+			f.Encoding = "utf-8"
+		}
+	}
+	var text string
+	switch f.Encoding {
+	case "utf-8", "utf-8-bom":
+		body = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+		if !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0 {
+			e := domain.NewError(domain.CodeUnsupported, "The file is not valid UTF-8. Choose its encoding to open it.")
+			e.Hint = "choose-encoding"
+			return nil, e
+		}
+		text = string(body)
+	default:
+		e := encodings[f.Encoding]
+		if e == nil {
+			return nil, domain.NewError(domain.CodeValidation, "Unknown encoding %q", f.Encoding)
+		}
+		out, err := e.NewDecoder().Bytes(raw)
+		if err != nil || (strings.HasPrefix(f.Encoding, "utf-16") && (len(raw)%2 != 0 || bytes.ContainsRune(out, utf8.RuneError))) {
+			return nil, domain.NewError(domain.CodeUnsupported, "The file is not valid %s", f.Encoding)
+		}
+		text = string(out)
+	}
+	crlf, lf := strings.Count(text, "\r\n"), strings.Count(text, "\n")
+	cr := strings.Count(text, "\r") - crlf
+	f.EOL = "lf"
+	if crlf > lf-crlf {
+		f.EOL = "crlf"
+	}
+	f.MixedEOL = (crlf > 0 && crlf < lf) || cr > 0
+	f.Text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	return f, nil
+}
+
+// Changed reports whether the file differs from version.
+func Changed(path, ver string) (bool, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return true, fileErr(err, "read")
+	}
+	return version(raw) != ver, nil
+}
+
+func encode(f File) ([]byte, error) {
+	text := f.Text
+	if f.EOL == "crlf" {
+		text = strings.ReplaceAll(text, "\n", "\r\n")
+	}
+	switch f.Encoding {
+	case "", "utf-8":
+		return []byte(text), nil
+	case "utf-8-bom":
+		return append([]byte{0xEF, 0xBB, 0xBF}, text...), nil
+	}
+	e := encodings[f.Encoding]
+	if e == nil {
+		return nil, domain.NewError(domain.CodeValidation, "Unknown encoding %q", f.Encoding)
+	}
+	b, err := e.NewEncoder().Bytes([]byte(text))
+	if err != nil {
+		return nil, domain.NewError(domain.CodeValidation, "The text contains characters that %s cannot represent. Save it as UTF-8 instead.", f.Encoding)
+	}
+	return b, nil
+}
+
+// Save writes atomically. When f.Version is set and the file changed on disk
+// since, it fails with CodeConflict unless overwrite is true.
+func Save(f File, overwrite bool) (*File, error) {
+	b, err := encode(f)
+	if err != nil {
+		return nil, err
+	}
+	if f.Version != "" && !overwrite {
+		changed, err := Changed(f.Path, f.Version)
+		if err != nil && domain.AsError(err).Code != domain.CodeConflict {
+			return nil, err
+		}
+		if changed && err == nil {
+			return nil, domain.NewError(domain.CodeConflict, "The file was changed by another program since you opened it")
+		}
+	}
+	if err := WriteAtomic(f.Path, func(w *os.File) error { _, err := w.Write(b); return err }); err != nil {
+		return nil, err
+	}
+	f.Name, f.Version, f.MixedEOL = filepath.Base(f.Path), version(b), false
+	return &f, nil
+}
+
+// WriteAtomic writes a temporary file next to path and renames it, so a crash
+// or a full disk never leaves a damaged file. Symbolic links are followed.
+func WriteAtomic(path string, write func(*os.File) error) (err error) {
+	if real, e := filepath.EvalSymlinks(path); e == nil {
+		path = real
+	}
+	mode := fs.FileMode(0o644)
+	if st, e := os.Stat(path); e == nil {
+		mode = st.Mode().Perm()
+	}
+	t, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return fileErr(err, "write")
+	}
+	defer func() {
+		if err != nil {
+			_ = t.Close()
+			_ = os.Remove(t.Name())
+		}
+	}()
+	if err = write(t); err != nil {
+		var de *domain.Error
+		if errors.As(err, &de) {
+			return err
+		}
+		return fileErr(err, "write")
+	}
+	if err = t.Sync(); err != nil {
+		return fileErr(err, "write")
+	}
+	if err = t.Close(); err != nil {
+		return fileErr(err, "write")
+	}
+	if err = os.Chmod(t.Name(), mode); err != nil {
+		return fileErr(err, "write")
+	}
+	if err = os.Rename(t.Name(), path); err != nil {
+		return fileErr(err, "write")
+	}
+	return nil
+}

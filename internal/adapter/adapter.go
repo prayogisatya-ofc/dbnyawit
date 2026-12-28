@@ -42,7 +42,8 @@ type Sink interface {
 
 // RunRequest is one unit to execute on a pinned session.
 type RunRequest struct {
-	SQL string
+	SQL  string
+	Args []any
 	// Abandon allows leaving the remaining rows unread once the sink is full.
 	// It must be false when later work in the unit would be skipped.
 	Abandon bool

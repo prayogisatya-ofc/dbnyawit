@@ -12,6 +12,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/golang-sql/sqlexp"
@@ -22,7 +23,7 @@ import (
 	"dbnyawit/internal/domain"
 )
 
-type Adapter struct{}
+type Adapter struct{ live sync.Map }
 
 func New() *Adapter { return &Adapter{} }
 
@@ -54,10 +55,12 @@ func (a *Adapter) Open(p domain.Profile, password string, opt adapter.Options) (
 		c.TrustServerCertificate = p.TLSMode == domain.TLSInsecure
 	}
 	conn := ms.NewConnectorConfig(c)
+	dial := dialer((&net.Dialer{Timeout: c.DialTimeout, KeepAlive: c.KeepAlive}).DialContext)
 	if opt.Dial != nil {
-		conn.Dialer = dialer(opt.Dial)
+		dial = opt.Dial
 	}
-	return sql.OpenDB(conn), nil
+	conn.Dialer = watchDialer(dial)
+	return sql.OpenDB(connector{conn, &a.live}), nil
 }
 
 func (a *Adapter) Info(ctx context.Context, db *sql.DB, p domain.Profile) (domain.ServerInfo, error) {
@@ -196,6 +199,9 @@ func (a *Adapter) Contains(quoted, text string, n int) (string, any) {
 	return fmt.Sprintf("CONVERT(nvarchar(max), %s) LIKE @p%d ESCAPE '!'", quoted, n), "%" + likeEscaper.Replace(text) + "%"
 }
 
+// CountBig marks that COUNT(*) would overflow at 2^31 rows.
+func (a *Adapter) CountBig() {}
+
 // ---- values ----
 
 func kindOf(typ string) domain.Kind {
@@ -301,14 +307,16 @@ func (a *Adapter) Interrupt(context.Context, *sql.DB, string) error { return ada
 
 func (a *Adapter) Run(ctx context.Context, c *sql.Conn, req adapter.RunRequest, sink adapter.Sink) error {
 	msgs := &sqlexp.ReturnMessage{}
-	rows, err := c.QueryContext(ctx, req.SQL, msgs)
+	rows, err := c.QueryContext(ctx, req.SQL, append([]any{msgs}, req.Args...)...)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
+	alive, stop := a.aliveContext(ctx, c)
+	defer stop()
 	var first error
 	for active := true; active; {
-		switch m := msgs.Message(ctx).(type) {
+		switch m := msgs.Message(alive).(type) {
 		case sqlexp.MsgNotice:
 			if e, ok := m.Message.(ms.Error); ok {
 				sink.Message("info", e.Message, int(e.Number), int(e.LineNo))
@@ -354,10 +362,19 @@ func (a *Adapter) Run(ctx context.Context, c *sql.Conn, req adapter.RunRequest, 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := rows.Err(); err != nil && alive.Err() != nil {
+		return err // the connection died: more important than an earlier error
+	}
 	if first != nil {
 		return first
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if alive.Err() != nil {
+		return driver.ErrBadConn
+	}
+	return nil
 }
 
 func (a *Adapter) State(ctx context.Context, c *sql.Conn) (adapter.SessionState, error) {

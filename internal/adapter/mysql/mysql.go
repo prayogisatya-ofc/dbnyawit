@@ -288,7 +288,7 @@ func (a *Adapter) Interrupt(ctx context.Context, db *sql.DB, id string) error {
 
 func (a *Adapter) Run(ctx context.Context, c *sql.Conn, req adapter.RunRequest, sink adapter.Sink) error {
 	if req.UseExec {
-		r, err := c.ExecContext(ctx, req.SQL)
+		r, err := c.ExecContext(ctx, req.SQL, req.Args...)
 		if err != nil {
 			return err
 		}
@@ -298,7 +298,7 @@ func (a *Adapter) Run(ctx context.Context, c *sql.Conn, req adapter.RunRequest, 
 		}
 		return nil
 	}
-	rows, err := c.QueryContext(ctx, req.SQL)
+	rows, err := c.QueryContext(ctx, req.SQL, req.Args...)
 	if err != nil {
 		return err
 	}
