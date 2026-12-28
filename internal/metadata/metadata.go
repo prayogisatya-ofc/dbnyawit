@@ -93,7 +93,15 @@ func (s *Service) Objects(ctx context.Context, profileID, db, schema string, kin
 // Structure never returns stale data: statements are built from it.
 func (s *Service) Structure(ctx context.Context, profileID string, ref domain.ObjectRef, refresh bool) (*domain.Structure, error) {
 	v, _, err := load(ctx, s, profileID, key(profileID, "db", ref.Database, "structure", ref.Schema, ref.Name), refresh, func(ctx context.Context, c *connection.Conn) (*domain.Structure, error) {
-		return c.Adapter.Structure(ctx, c.DB, ref)
+		st, err := c.Adapter.Structure(ctx, c.DB, ref)
+		if err != nil {
+			return nil, err
+		}
+		st.Key = append([]string{}, st.RowIdentity()...)
+		for i := range st.Columns {
+			st.Columns[i].Locked = st.Columns[i].Lock()
+		}
+		return st, nil
 	})
 	if err != nil {
 		return nil, err

@@ -85,7 +85,7 @@ func (c *Conn) releaseSlot() {
 // ReleaseSession closes the physical connection, so no session state can leak
 // into the pool. The server rolls back whatever was open.
 func (c *Conn) ReleaseSession(conn *sql.Conn) {
-	discard(conn)
+	Discard(conn)
 	c.releaseSlot()
 }
 

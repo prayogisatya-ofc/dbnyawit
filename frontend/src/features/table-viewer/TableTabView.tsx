@@ -1,10 +1,12 @@
 import { ChevronLeft, ChevronRight, Filter as FilterIcon, Plus, RefreshCw, Square, X } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type Column, type Filter, type FilterOp, type Structure } from '../../bindings/api'
-import { browse, cancelTable, copy, countRows, newSql } from '../../app/actions'
+import { browse, cancelTable, copy, countRows, newSql, unlockWrites } from '../../app/actions'
 import { connected, errorText, isBusy, isFinal, patchTab, useApp, type TableTab } from '../../stores/app'
+import { ask, CANCEL, showError, toast } from '../../stores/ui'
 import { ExportDialog } from '../results/ExportDialog'
-import { Grid } from '../results/Grid'
+import { Grid, type GridEdit } from '../results/Grid'
+import { count, none, removeRows, revert, setCell, toChanges } from './edits'
 import { Elapsed } from '../sql-editor/SqlTabView'
 
 const OPS: [FilterOp, string][] = [['eq', 'equals'], ['ne', 'not equal'], ['contains', 'contains'], ['lt', '<'], ['le', '≤'], ['gt', '>'], ['ge', '≥'], ['between', 'between'], ['null', 'is NULL'], ['notnull', 'is not NULL']]
@@ -39,14 +41,77 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
   const [exporting, setExporting] = useState(false)
   const [rows, setRows] = useState<number[] | null>(null)
   const [counted, setCounted] = useState({ id: '', text: '' })
-  const { job, request, count } = tab
-  const countId = count?.state === 'completed' ? count.id : ''
+  const { job, request, count: counting } = tab
+  const [edits, setEdits] = useState(none)
+  const [applying, setApplying] = useState(false)
+  const jobId = job?.id, tabId = tab.id
+  useEffect(() => { setEdits(none()) }, [jobId])
+  const pending = count(edits)
+  useEffect(() => { patchTab(tabId, { pending }) }, [tabId, pending])
+  const countId = counting?.state === 'completed' ? counting.id : ''
   useEffect(() => { if (countId) api.readCell(countId, 0, 0, 0).then((c) => setCounted({ id: countId, text: c.text }), () => {}) }, [countId])
   const total = countId !== '' && counted.id === countId ? counted.text : null
   const r = job?.results[0]
   const shown = isFinal(job) ? job : null
   const more = !!r?.truncated
   const start = request.page * request.size
+  const base = r?.rowCount ?? 0
+  // The grid shows the table's own columns in order, so positions match.
+  const editable = !!structure && tab.ref.kind === 'table' && structure.key.length > 0 && !!r && r.columns.length === structure.columns.length && r.columns.every((c, i) => c.name === structure.columns[i]!.name)
+  const canAdd = editable || (!!structure && tab.ref.kind === 'table' && !!r && r.columns.length === structure.columns.length)
+  const edit = useMemo((): GridEdit | undefined => canAdd && structure ? {
+    added: edits.added.length,
+    value: (row, col, loaded) => {
+      if (row >= base) { const v = edits.added[row - base]?.get(col); return v === undefined ? { p: structure.columns[col]!.default !== null || structure.columns[col]!.locked ? '(default)' : '', n: 0 } : v }
+      const v = edits.changed.get(row)?.set.get(col)
+      return v === undefined ? loaded : v
+    },
+    state: (row) => (row >= base ? 'added' : edits.deleted.has(row) ? 'deleted' : edits.changed.has(row) ? 'changed' : ''),
+    locked: (col) => structure.columns[col]!.locked,
+    set: (row, col, text, loaded) => { if (row >= base || editable) setEdits((e) => setCell(e, base, row, col, text, loaded)); else toast('info', 'Rows of a table without a unique key cannot be changed here.') },
+    remove: (rows, loaded) => { if (editable) setEdits((e) => removeRows(e, base, rows, loaded)); else toast('info', 'Rows of a table without a unique key cannot be deleted here.') },
+    duplicate: (row, loaded) => void (async () => {
+      const m = new Map<number, string | null>()
+      for (let c = 0; c < structure.columns.length; c++) {
+        if (structure.columns[c]!.locked) continue
+        const own = row >= base ? edits.added[row - base]?.get(c) : edits.changed.get(row)?.set.get(c)
+        let v = own === undefined ? loaded?.[c] : own
+        if (v !== null && typeof v === 'object' && jobId) {
+          const full = await api.readCell(jobId, 0, row, c)
+          if (!full.complete) return toast('warning', `${structure.columns[c]!.name} is too large to duplicate.`)
+          v = full.text
+        }
+        if (v !== undefined) m.set(c, v as string | null)
+      }
+      setEdits((e) => ({ ...e, added: [...e.added, m] }))
+    })().catch(showError),
+    revert: (rows) => setEdits((e) => revert(e, base, rows)),
+  } : undefined, [canAdd, editable, structure, edits, base, jobId])
+
+  const apply = async () => {
+    if (!structure) return
+    const req = { ref: tab.ref, changes: toChanges(edits, structure) }
+    setApplying(true)
+    try {
+      const p = await api.reviewChanges(tab.profileId, req)
+      const prod = useApp.getState().profiles.find((x) => x.id === tab.profileId)?.environment === 'production'
+      const a = await ask({
+        title: `Save ${pending} ${pending === 1 ? 'change' : 'changes'}?`, severity: prod ? 'danger' : p.warnings.length ? 'warning' : undefined, body: `Target: ${p.target}`,
+        list: p.warnings.length ? p.warnings : undefined, detail: p.sql.join(';\n') + ';', choices: [CANCEL, { id: 'go', label: 'Save to database', kind: prod ? 'danger' : 'primary' }],
+      })
+      if (a.id !== 'go') return
+      const n = await api.applyChanges(tab.profileId, req, p.token)
+      toast('info', `${n} ${n === 1 ? 'change' : 'changes'} saved.`)
+      setEdits(none())
+      patchTab(tabId, { pending: 0, count: null })
+      browse(tabId)
+    } catch (e) {
+      const x = e as { code?: string }
+      if (x.code === 'read-only') { if (await unlockWrites(tab.profileId)) toast('info', 'Writes are unlocked for 15 minutes. Save again.') } else showError(e)
+    } finally {
+      setApplying(false)
+    }
+  }
   const sort = (column: string, add: boolean) => {
     const cur = request.sorts.find((s) => s.column === column)
     const next = !cur ? [{ column, desc: false }] : cur.desc ? [] : [{ column, desc: true }]
@@ -58,19 +123,22 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
         <button className="tool" title="Refresh (F5)" disabled={isBusy(job)} onClick={() => browse(tab.id)}><RefreshCw size={14} />Refresh</button>
         <button className="tool" aria-pressed={filtering} disabled={!structure} onClick={() => setFiltering(!filtering)}><FilterIcon size={14} />Filter{request.filters.length > 0 && ` (${request.filters.length})`}</button>
         <button className="tool" disabled={!shown || !r?.rowCount} onClick={() => setExporting(true)}>Export…</button>
+        {canAdd && <button className="tool" disabled={!shown} onClick={() => setEdits((e) => ({ ...e, added: [...e.added, new Map()] }))}><Plus size={14} />Add row</button>}
+        {pending > 0 && <><button className="btn btn-primary" disabled={applying} onClick={() => void apply()}>Review and save ({pending})…</button><button className="btn" disabled={applying} onClick={() => setEdits(none())}>Discard</button></>}
         {isBusy(job) && <button className="tool" onClick={() => cancelTable(tab.id)}><Square size={12} />Stop</button>}
         <span className="flex-1" />
+        {structure && tab.ref.kind === 'table' && !structure.key.length && <span className="badge border-line text-muted" title="Without a primary key or unique key, single rows cannot be identified safely.">Rows are read-only</span>}
         {tab.unstable && <span className="text-warn px-2" title="Rows may repeat or go missing between pages when the data changes.">No unique key: page order is not guaranteed</span>}
         <button className="tool px-1.5" aria-label="Previous page" disabled={request.page === 0 || isBusy(job)} onClick={() => browse(tab.id, { page: request.page - 1 })}><ChevronLeft size={16} /></button>
         <span className="tabular-nums whitespace-nowrap">{r && shown ? (r.rowCount ? `${(start + 1).toLocaleString()}–${(start + r.rowCount).toLocaleString()}` : '0') : '…'}{total !== null && ` of ${BigInt(total).toLocaleString()}`}</span>
         <button className="tool px-1.5" aria-label="Next page" disabled={!more || isBusy(job)} onClick={() => browse(tab.id, { page: request.page + 1 })}><ChevronRight size={16} /></button>
-        {total === null && <button className="tool" disabled={isBusy(count)} title="Runs COUNT(*), which can be slow on large tables" onClick={() => countRows(tab.id)}>{isBusy(count) ? 'Counting…' : 'Count rows'}</button>}
+        {total === null && <button className="tool" disabled={isBusy(counting)} title="Runs COUNT(*), which can be slow on large tables" onClick={() => countRows(tab.id)}>{isBusy(counting) ? 'Counting…' : 'Count rows'}</button>}
       </div>
       {filtering && structure && <Filters key={JSON.stringify(request.filters)} tab={tab} columns={structure.columns} onClose={() => setFiltering(false)} />}
       <div className="flex-1 min-h-0 relative">
         {active && shown?.error && <div className="p-4"><p className="text-danger whitespace-pre-line select-text">{errorText(shown.error)}</p><button className="btn mt-3" onClick={() => browse(tab.id)}>Try again</button></div>}
-        {active && r && shown && !shown.error && (r.rowCount > 0
-          ? <Grid key={job!.id} jobId={job!.id} result={0} columns={r.columns} rowCount={r.rowCount} firstRow={start} sorts={request.sorts} onSort={sort} onSelection={setRows} />
+        {active && r && shown && !shown.error && (r.rowCount + edits.added.length > 0
+          ? <Grid key={job!.id} jobId={job!.id} result={0} columns={r.columns} rowCount={r.rowCount} firstRow={start} sorts={request.sorts} onSort={sort} onSelection={setRows} edit={edit} />
           : <p className="p-4 text-muted">{request.filters.length ? 'No rows match the filter.' : request.page ? 'There are no more rows.' : 'This table is empty.'}</p>)}
         {isBusy(job) && <p className="p-4 text-muted">Loading… <Elapsed job={job!} /></p>}
       </div>
@@ -148,8 +216,9 @@ export function TableTabView({ tab, active }: { tab: TableTab; active: boolean }
         {views.map((v) => <button key={v} role="tab" aria-selected={view === v} className="subtab" onClick={() => patchTab(id, { view: v })}>{{ data: 'Data', structure: 'Structure', ddl: 'DDL' }[v]}</button>)}
         <span className="flex-1" /><span className="text-muted px-3 truncate select-text">{[ref.database, ref.schema, ref.name].filter(Boolean).join('.')}</span>
       </div>
+      {browsable && (tab.job || view === 'data') && <div className={live && view === 'data' ? 'contents' : 'hidden'}><Data tab={tab} structure={s} active={active && live && view === 'data'} /></div>}
       {!live ? <div className="p-4"><p className="mb-3 text-muted">This connection is closed.</p><button className="btn" onClick={() => browse(id)}>Connect and reload</button></div>
-        : view === 'data' ? <Data tab={tab} structure={s} active={active} />
+        : view === 'data' ? null
         : view === 'ddl' ? (active && <Ddl tab={tab} />)
         : s ? <StructureView s={s} /> : <p className={`p-4 whitespace-pre-line ${error ? 'text-danger select-text' : 'text-muted'}`}>{error || 'Loading…'}</p>}
     </div>

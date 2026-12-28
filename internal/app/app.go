@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"dbnyawit/internal/execution"
 	"dbnyawit/internal/logging"
 	"dbnyawit/internal/metadata"
+	"dbnyawit/internal/rowedit"
 	"dbnyawit/internal/sqlfile"
 	"dbnyawit/internal/tabledata"
 	"dbnyawit/internal/transfer"
@@ -429,6 +431,35 @@ func (a *App) CountRows(tabID, profileID string, r tabledata.Request) (execution
 		return execution.Snapshot{}, domain.AsError(err)
 	}
 	return wrap(a.exec.StartQuery("count", tabID, profileID, r.Ref.Database, q.SQL, q.Args, 1))
+}
+
+// ---- grid edits ----
+
+func (a *App) ReviewChanges(profileID string, r rowedit.Request) (rowedit.Preview, error) {
+	c, st, err := a.table(profileID, r.Ref)
+	if err != nil {
+		return rowedit.Preview{}, err
+	}
+	return wrap(rowedit.Review(context.Background(), c, st, r))
+}
+
+func (a *App) ApplyChanges(profileID string, r rowedit.Request, token string) (int, error) {
+	c, st, err := a.table(profileID, r.Ref)
+	if err != nil {
+		return 0, err
+	}
+	start := time.Now()
+	n, err := rowedit.Apply(context.Background(), c, st, r, token)
+	status := "completed"
+	if err != nil {
+		status = "failed"
+		if domain.AsError(err).Code == domain.CodeUnknown {
+			status = "unknown-outcome"
+		}
+	}
+	a.history(execution.HistoryEntry{ProfileID: profileID, Database: r.Ref.Database, SQL: fmt.Sprintf("-- %d grid changes in %s", len(r.Changes), r.Ref),
+		Status: status, StartedAt: start, DurationMS: float64(time.Since(start).Microseconds()) / 1000})
+	return n, plain(err)
 }
 
 // ---- export ----

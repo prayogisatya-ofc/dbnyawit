@@ -30,11 +30,11 @@ export interface DbObject { name: string; kind: ObjectKind; comment: string }
 export interface ObjectRef { database: string; schema: string; name: string; kind: ObjectKind }
 export interface Column {
   name: string; ordinal: number; type: string; baseType: string; kind: Kind; length: number; precision: number; scale: number
-  nullable: boolean; default: string | null; identity: boolean; computed: boolean; comment: string
+  nullable: boolean; default: string | null; identity: boolean; computed: boolean; comment: string; locked: string
 }
 export interface Index { name: string; unique: boolean; primary: boolean; type: string; columns: string[]; included: string[]; partial: boolean }
 export interface ForeignKey { name: string; columns: string[]; refSchema: string; refTable: string; refColumns: string[]; onUpdate: string; onDelete: string }
-export interface Structure { ref: ObjectRef; columns: Column[]; indexes: Index[]; foreignKeys: ForeignKey[] }
+export interface Structure { ref: ObjectRef; columns: Column[]; indexes: Index[]; foreignKeys: ForeignKey[]; key: string[] }
 
 /** null is SQL NULL, a string is the whole value, an object is a shortened value. */
 export type Cell = null | string | { p: string; n: number }
@@ -60,6 +60,10 @@ export type FilterOp = 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge' | 'contains' | 'b
 export interface Filter { column: string; op: FilterOp; value: string; value2: string }
 export interface Sort { column: string; desc: boolean }
 export interface BrowseRequest { ref: ObjectRef; filters: Filter[]; sorts: Sort[]; page: number; size: number }
+export interface EditValue { column: string; text: string | null }
+export interface Change { kind: 'insert' | 'update' | 'delete'; original: EditValue[]; set: EditValue[] }
+export interface EditRequest { ref: ObjectRef; changes: Change[] }
+export interface EditPreview { token: string; target: string; sql: string[]; warnings: string[] }
 export interface CsvOptions { delimiter: string; header: boolean; null: string; bom: boolean; raw: boolean }
 export interface Transfer {
   id: string; state: 'running' | 'completed' | 'failed' | 'cancelled'; path: string; source: string; rows: number; bytes: number
@@ -140,6 +144,8 @@ export const api = {
   browseTable: (tab: string, profileId: string, r: BrowseRequest) =>
     call<{ job: Job; unstable: boolean; sql: string }>('BrowseTable', tab, profileId, r),
   countRows: (tab: string, profileId: string, r: BrowseRequest) => call<Job>('CountRows', tab, profileId, r),
+  reviewChanges: (profileId: string, r: EditRequest) => call<EditPreview>('ReviewChanges', profileId, r),
+  applyChanges: (profileId: string, r: EditRequest, token: string) => call<number>('ApplyChanges', profileId, r, token),
   exportResult: (r: { jobId: string; result: number; rows: number[] | null; name: string; csv: CsvOptions }) =>
     call<Transfer | null>('ExportResult', r),
   exportTable: (profileId: string, r: BrowseRequest, o: CsvOptions) => call<Transfer | null>('ExportTable', profileId, r, o),

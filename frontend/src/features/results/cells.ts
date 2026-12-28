@@ -10,6 +10,7 @@ export function inRange(s: Range, r: number, c: number) {
 /** One line for the grid. NULL and the empty string look different. */
 export function cellText(v: Cell): string {
   if (v === null) return 'NULL'
+  if (typeof v === 'object' && v.n === 0) return v.p // a placeholder, not a value
   const s = typeof v === 'object' ? v.p + '…' : v
   return s.length > 500 ? s.slice(0, 500).replace(/[\r\n]+/g, ' ↵ ') + '…' : s.replace(/\r\n|\r|\n/g, ' ↵ ')
 }

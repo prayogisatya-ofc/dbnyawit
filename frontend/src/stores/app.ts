@@ -9,7 +9,7 @@ export interface SqlTab {
 }
 export interface TableTab {
   id: string; type: 'table'; title: string; profileId: string; ref: ObjectRef; view: 'data' | 'structure' | 'ddl'
-  request: BrowseRequest; job: Job | null; unstable: boolean; count: Job | null
+  request: BrowseRequest; job: Job | null; unstable: boolean; count: Job | null; pending: number // unsaved grid changes
 }
 export type Tab = SqlTab | TableTab
 

@@ -132,7 +132,7 @@ export function openTable(profileId: string, ref: ObjectRef, view: TableTab['vie
     return
   }
   addTab({
-    id: newId(), type: 'table', title: ref.name, profileId, ref, view, job: null, unstable: false, count: null,
+    id: newId(), type: 'table', title: ref.name, profileId, ref, view, job: null, unstable: false, count: null, pending: 0,
     request: { ref, filters: [], sorts: [], page: 0, size: get().settings.pageSize },
   })
 }
@@ -146,6 +146,7 @@ export async function closeTab(id: string): Promise<boolean> {
   const t = get().tabs.find((x) => x.id === id)
   if (!t) return true
   set({ active: id })
+  if (t.type === 'table' && !(await mayDropEdits(id))) return false
   if (t.type === 'sql') {
     if (t.dirty) {
       const a = await ask({
@@ -394,9 +395,20 @@ export async function setTarget(id: string, profileId: string, database: string)
 
 // ---- table data ----
 
+/** Asks before unsaved grid changes are thrown away. */
+export async function mayDropEdits(id: string): Promise<boolean> {
+  const t = get().tabs.find((x) => x.id === id)
+  if (t?.type !== 'table' || t.pending === 0) return true
+  const a = await ask({
+    title: 'Discard unsaved changes?', severity: 'warning', body: `${t.pending} ${t.pending === 1 ? 'row' : 'rows'} in ${t.title} ${t.pending === 1 ? 'has' : 'have'} changes that are not saved to the database.`,
+    choices: [CANCEL, { id: 'go', label: 'Discard changes', kind: 'danger' }],
+  })
+  return a.id === 'go'
+}
+
 export const browse = guard(async (id: string, patch: Partial<BrowseRequest> = {}) => {
   const t = get().tabs.find((x) => x.id === id)
-  if (!t || t.type !== 'table') return
+  if (!t || t.type !== 'table' || !(await mayDropEdits(id))) return
   const request = { ...t.request, ...patch }
   const filtersChanged = patch.filters !== undefined
   patchTab(id, filtersChanged ? { request, count: null } : { request })
@@ -427,7 +439,7 @@ export const copy = guard(async (text: string, what = '') => {
 export async function requestQuit() {
   await persistTabs().catch(() => {})
   for (const t of get().tabs) {
-    const busyOrDirty = t.type === 'sql' && (t.dirty || isBusy(t.job) || (t.session?.open && t.session.tx !== 'none'))
+    const busyOrDirty = t.type === 'table' ? t.pending > 0 : (t.dirty || isBusy(t.job) || (t.session?.open && t.session.tx !== 'none'))
     if (busyOrDirty && !(await closeTab(t.id))) return
   }
   if (get().transfers.some((x) => x.state === 'running')) {

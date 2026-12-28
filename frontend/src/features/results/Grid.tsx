@@ -13,7 +13,20 @@ const CHUNK = 200
 const NUM = 56
 const MAX_COPY = 100_000
 
+/** Lets a caller overlay unsaved changes on the loaded rows. */
+export interface GridEdit {
+  added: number // new rows shown after the loaded ones
+  value: (row: number, col: number, loaded: Cell | undefined) => Cell | undefined
+  state: (row: number) => '' | 'changed' | 'added' | 'deleted'
+  locked: (col: number) => string
+  set: (row: number, col: number, text: string | null, loaded: Cell[] | undefined) => void
+  remove: (rows: number[], loaded: (r: number) => Cell[] | undefined) => void
+  duplicate: (row: number, loaded: Cell[] | undefined) => void
+  revert: (rows: number[]) => void
+}
+
 interface Props {
+  edit?: GridEdit
   jobId: string; result: number; columns: ResultColumn[]; rowCount: number; firstRow?: number
   sorts?: Sort[]; onSort?: (column: string, add: boolean) => void
   onSelection?: (rows: number[] | null) => void
@@ -22,13 +35,17 @@ interface Props {
 const TYPICAL = { integer: 80, decimal: 110, float: 110, bool: 50, text: 190, json: 240, binary: 160, datetime: 185, date: 96, time: 110, uuid: 270, unknown: 160 }
 const guess = (c: ResultColumn) => Math.min(320, Math.max(c.name.length * 7.5 + c.type.length * 7 + 44, /bigint/i.test(c.type) ? 165 : TYPICAL[c.kind]))
 
+const ROW_TONE = { '': '', changed: 'bg-warn/10', added: 'bg-ok/10', deleted: 'bg-danger/15 line-through' }
+
 /** Pull-based grid: only visible rows and columns exist in the DOM, and only visible chunks are fetched. */
-export function Grid({ jobId, result, columns, rowCount, firstRow = 0, sorts, onSort, onSelection }: Props) {
+export function Grid({ jobId, result, columns, rowCount: loadedRows, firstRow = 0, sorts, onSort, onSelection, edit }: Props) {
+  const rowCount = loadedRows + (edit?.added ?? 0)
   const box = useRef<HTMLDivElement>(null)
   const chunks = useRef(new Map<number, Cell[][] | 'loading'>())
   const [, redraw] = useState(0)
   const [widths, setWidths] = useState(() => columns.map(guess))
   const [sel, setSel] = useState<Range | null>(null)
+  const [editing, setEditing] = useState<{ row: number; col: number; text: string } | null>(null)
   const [viewing, setViewing] = useState<{ row: number; col: number } | null>(null)
   const dragging = useRef(false)
 
@@ -61,19 +78,46 @@ export function Grid({ jobId, result, columns, rowCount, firstRow = 0, sorts, on
   const from = Math.floor((items[0]?.index ?? 0) / CHUNK), to = Math.floor((items[items.length - 1]?.index ?? 0) / CHUNK)
   useEffect(() => {
     // While rows are still streaming in, an incomplete last chunk must be read again.
-    for (const [k, v] of chunks.current) if (v !== 'loading' && v.length < Math.min(CHUNK, rowCount - k * CHUNK)) chunks.current.delete(k)
-    if (rowCount > 0) for (let c = from; c <= to; c++) void load(c, rowCount)
-  }, [from, to, rowCount, load])
+    for (const [k, v] of chunks.current) if (v !== 'loading' && v.length < Math.min(CHUNK, loadedRows - k * CHUNK)) chunks.current.delete(k)
+    for (let c = from; c <= to && c * CHUNK < loadedRows; c++) void load(c, loadedRows)
+  }, [from, to, loadedRows, load])
 
-  const cell = (r: number, c: number): Cell | undefined => {
+  const rowOf = (r: number): Cell[] | undefined => {
     const k = chunks.current.get(Math.floor(r / CHUNK))
-    return k && k !== 'loading' ? k[r % CHUNK]?.[c] : undefined
+    return k && k !== 'loading' ? k[r % CHUNK] : undefined
   }
+  const cell = (r: number, c: number): Cell | undefined => {
+    const v = rowOf(r)?.[c]
+    return edit ? edit.value(r, c, v) : v
+  }
+
+  const startEdit = (r: number, c: number, typed?: string) => {
+    if (!edit) return
+    const why = edit.state(r) === 'deleted' ? 'belongs to a row that will be deleted' : edit.locked(c)
+    if (why) return toast('info', `${columns[c]!.name} ${why}.`)
+    const v = cell(r, c)
+    if (v === undefined) return
+    // Long and multi-line text is edited in the larger window.
+    const blank = v === null || (typeof v === 'object' && v.n === 0)
+    if (typed === undefined && !blank && (typeof v === 'object' || /[\r\n]/.test(v))) return setViewing({ row: r, col: c })
+    setEditing({ row: r, col: c, text: typed ?? (blank ? '' : (v as string)) })
+  }
+  const endEdit = (keep: boolean, dr = 0, dc = 0) => {
+    if (!editing) return
+    const { row, col, text } = editing
+    const before = cell(row, col)
+    setEditing(null)
+    // Opening and leaving a NULL or default cell untouched keeps it.
+    if (keep && !((before === null || typeof before === 'object') && text === '') && before !== text) edit?.set(row, col, text, rowOf(row))
+    box.current?.focus()
+    if (dr || dc) move(row + dr, col + dc, false)
+  }
+  const picked = () => (sel ? Array.from({ length: Math.abs(sel.r1 - sel.r0) + 1 }, (_, i) => Math.min(sel.r0, sel.r1) + i) : [])
 
   useEffect(() => {
     if (!onSelection) return
-    onSelection(sel ? Array.from({ length: Math.abs(sel.r1 - sel.r0) + 1 }, (_, i) => Math.min(sel.r0, sel.r1) + i) : null)
-  }, [sel, onSelection])
+    onSelection(sel ? Array.from({ length: Math.abs(sel.r1 - sel.r0) + 1 }, (_, i) => Math.min(sel.r0, sel.r1) + i).filter((r) => r < loadedRows) : null)
+  }, [sel, onSelection, loadedRows])
 
   const move = (r: number, c: number, extend: boolean) => {
     const r1 = Math.max(0, Math.min(rowCount - 1, r)), c1 = Math.max(0, Math.min(columns.length - 1, c))
@@ -89,14 +133,20 @@ export function Grid({ jobId, result, columns, rowCount, firstRow = 0, sorts, on
     try {
       const out: (string | null)[][] = []
       while (out.length <= bottom - top) {
-        const p = await api.readResultPage(jobId, result, top + out.length, bottom - top + 1 - out.length)
+        const at = top + out.length
+        if (at >= loadedRows) {
+          out.push(columns.slice(left, right + 1).map((_, i) => { const v = cell(at, left + i) ?? null; return v !== null && typeof v === 'object' ? v.p : v }))
+          continue
+        }
+        const p = await api.readResultPage(jobId, result, top + out.length, Math.min(bottom + 1, loadedRows) - at)
         if (p.rows.length === 0) break
-        for (const row of p.rows) {
+        for (const loaded of p.rows) {
+          const r = top + out.length, row = edit ? loaded.map((v, c) => edit.value(r, c, v) ?? null) : loaded
           const line: (string | null)[] = []
           for (let c = left; c <= right; c++) {
             const v = row[c] ?? null
             // Never copy a shortened value.
-            line.push(v !== null && typeof v === 'object' ? (await api.readCell(jobId, result, top + out.length, c)).text : v)
+            line.push(v !== null && typeof v === 'object' ? (await api.readCell(jobId, result, r, c)).text : v)
           }
           out.push(line)
         }
@@ -108,6 +158,7 @@ export function Grid({ jobId, result, columns, rowCount, firstRow = 0, sorts, on
   }
 
   const onKey = (e: KeyboardEvent) => {
+    if (editing) return
     const r = sel?.r1 ?? 0, c = sel?.c1 ?? 0, page = Math.floor((box.current?.clientHeight ?? 400) / ROW) - 2, x = e.shiftKey, mod = e.ctrlKey || e.metaKey
     if (mod && e.key.toLowerCase() === 'c') void copySelection(x)
     else if (mod && e.key.toLowerCase() === 'a') setSel({ r0: 0, c0: 0, r1: rowCount - 1, c1: columns.length - 1 })
@@ -120,6 +171,9 @@ export function Grid({ jobId, result, columns, rowCount, firstRow = 0, sorts, on
     else if (e.key === 'Home') move(mod ? 0 : r, 0, x)
     else if (e.key === 'End') move(mod ? rowCount : r, columns.length, x)
     else if (e.key === 'Enter' && !mod && sel) setViewing({ row: r, col: c })
+    else if (e.key === 'F2' && sel) startEdit(r, c)
+    else if (e.key === 'Delete' && edit && sel) edit.remove(picked(), rowOf)
+    else if (edit && sel && e.key.length === 1 && !mod && !e.altKey) startEdit(r, c, e.key)
     else if ((e.key === 'F10' && x) || e.key === 'ContextMenu') menu(200, 200)
     else return
     e.preventDefault()
@@ -131,6 +185,12 @@ export function Grid({ jobId, result, columns, rowCount, firstRow = 0, sorts, on
     { label: 'Copy rows', run: () => { if (sel) { setSel({ ...sel, c0: 0, c1: columns.length - 1 }); setTimeout(() => box.current?.focus()) } toast('info', 'Whole rows selected. Press Ctrl+C to copy them.') } },
     null,
     { label: 'View value', hint: 'Enter', run: () => sel && setViewing({ row: sel.r1, col: sel.c1 }) },
+    ...(edit && sel ? [null,
+      { label: 'Edit', hint: 'F2', disabled: !!edit.locked(sel.c1), why: `${columns[sel.c1]!.name} ${edit.locked(sel.c1)}`, run: () => startEdit(sel.r1, sel.c1) },
+      { label: 'Set NULL', disabled: !!edit.locked(sel.c1), run: () => picked().forEach((r) => edit.set(r, sel.c1, null, rowOf(r))) },
+      { label: 'Duplicate row', run: () => edit.duplicate(sel.r1, rowOf(sel.r1)) },
+      { label: sel.r0 === sel.r1 ? 'Delete row' : 'Delete rows', hint: 'Del', danger: true, run: () => edit.remove(picked(), rowOf) },
+      { label: 'Undo changes in row', disabled: picked().every((r) => !edit.state(r)), run: () => edit.revert(picked()) }] : []),
   ])
 
   const point = (e: MouseEvent, r: number, c: number) => {
@@ -181,20 +241,25 @@ export function Grid({ jobId, result, columns, rowCount, firstRow = 0, sorts, on
         </div>
         <div className="relative" style={{ width, height: rows.getTotalSize() }}>
           {items.map((r) => (
-            <div key={r.key} role="row" aria-rowindex={r.index + 1} className="absolute left-0 border-b border-line/60" style={{ top: r.start, height: ROW, width }}>
+            <div key={r.key} role="row" aria-rowindex={r.index + 1} data-state={edit?.state(r.index) || undefined} className={`absolute left-0 border-b border-line/60 ${ROW_TONE[edit?.state(r.index) ?? '']}`} style={{ top: r.start, height: ROW, width }}>
               <div className="sticky left-0 z-10 bg-bg border-r border-line h-full text-muted text-right pr-2 leading-[25px]" style={{ width: NUM }}
                 onMouseDown={(e) => setSel((s) => (e.shiftKey && s ? { ...s, r1: r.index, c0: 0, c1: columns.length - 1 } : { r0: r.index, r1: r.index, c0: 0, c1: columns.length - 1 }))}>
-                {firstRow + r.index + 1}
+                {edit?.state(r.index) === 'added' ? '+' : firstRow + r.index + 1}
               </div>
               {vcols.map((v) => {
                 const val = cell(r.index, v.index), k = columns[v.index]!.kind
                 const picked = sel && inRange(sel, r.index, v.index)
+                if (editing?.row === r.index && editing.col === v.index) return (
+                  <input key="edit" autoFocus aria-label={`Edit ${columns[v.index]!.name}`} spellCheck={false} className="absolute top-0 h-full px-2 bg-panel z-[5] select-text" style={{ left: v.start + NUM, width: Math.max(v.size, 140), outline: '2px solid var(--accent)' }}
+                    value={editing.text} onChange={(e) => setEditing({ ...editing, text: e.target.value })} onBlur={() => endEdit(true)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') endEdit(true, 1) ; else if (e.key === 'Escape') endEdit(false); else if (e.key === 'Tab') endEdit(true, 0, e.shiftKey ? -1 : 1); else { e.stopPropagation(); return } e.preventDefault(); e.stopPropagation() }} />
+                )
                 return (
                   <div key={v.key} id={`${jobId}-${result}-${r.index}-${v.index}`} role="gridcell" aria-selected={!!picked}
-                    className={`absolute top-0 h-full px-2 border-r border-line/60 truncate whitespace-pre leading-[25px] ${picked ? 'bg-selected' : ''} ${k === 'integer' || k === 'decimal' || k === 'float' ? 'text-right' : ''} ${val === null ? 'text-muted italic' : ''}`}
+                    className={`absolute top-0 h-full px-2 border-r border-line/60 truncate whitespace-pre leading-[25px] ${picked ? 'bg-selected' : ''} ${k === 'integer' || k === 'decimal' || k === 'float' ? 'text-right' : ''} ${val === null || (typeof val === 'object' && val.n === 0) ? 'text-muted italic' : ''}`}
                     style={{ left: v.start + NUM, width: v.size }}
                     onMouseDown={(e) => point(e, r.index, v.index)} onMouseEnter={() => { if (dragging.current) setSel((s) => s && { ...s, r1: r.index, c1: v.index }) }}
-                    onDoubleClick={() => setViewing({ row: r.index, col: v.index })}>
+                    onDoubleClick={() => (edit ? startEdit(r.index, v.index) : setViewing({ row: r.index, col: v.index }))}>
                     {val === undefined ? '' : cellText(val)}
                   </div>
                 )
@@ -203,7 +268,8 @@ export function Grid({ jobId, result, columns, rowCount, firstRow = 0, sorts, on
           ))}
         </div>
       </div>
-      {viewing && <CellViewer jobId={jobId} result={result} row={viewing.row} col={viewing.col} column={columns[viewing.col]!} onClose={() => { setViewing(null); box.current?.focus() }} />}
+      {viewing && <CellViewer jobId={jobId} result={result} row={viewing.row} col={viewing.col} column={columns[viewing.col]!} known={viewing.row >= loadedRows || (edit && cell(viewing.row, viewing.col) !== rowOf(viewing.row)?.[viewing.col]) ? cell(viewing.row, viewing.col) : undefined}
+        onSave={edit && !edit.locked(viewing.col) && edit.state(viewing.row) !== 'deleted' ? (t) => edit.set(viewing.row, viewing.col, t, rowOf(viewing.row)) : undefined} onClose={() => { setViewing(null); box.current?.focus() }} />}
     </>
   )
 }
