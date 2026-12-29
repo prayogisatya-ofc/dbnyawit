@@ -47,6 +47,9 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
   const [edits, setEdits] = useState(none)
   const [applying, setApplying] = useState(false)
   const jobId = job?.id, tabId = tab.id
+  // Changes made while saving, or on rows that are about to be read again, would be lost.
+  const [savedJob, setSavedJob] = useState('')
+  const frozen = applying || (!!jobId && savedJob === jobId)
   useEffect(() => { setEdits(none()) }, [jobId])
   const pending = count(edits)
   useEffect(() => { patchTab(tabId, { pending }) }, [tabId, pending])
@@ -69,7 +72,9 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
   const [choosing, setChoosing] = useState<{ then: (() => void)[]; problem?: string } | null>(null)
   const edit = useMemo((): GridEdit | undefined => {
     if (!canEdit || !structure) return undefined
+    const free = () => { if (frozen) toast('info', 'Perubahan sebelumnya masih disimpan. Tunggu sebentar.'); return !frozen }
     const ready = (row: number, then: () => void) => {
+      if (!free()) return false
       if (row >= base || editable) return true
       setChoosing((c) => ({ then: [...(c?.then ?? []), then] }))
       return false
@@ -87,6 +92,7 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
     set: (row, col, text, loaded) => { const run = () => setEdits((e) => setCell(e, base, row, col, text, loaded)); if (ready(row, run)) run() },
     remove: (rows, loaded) => { const run = () => setEdits((e) => removeRows(e, base, rows, loaded)); if (ready(Math.min(...rows), run)) run() },
     duplicate: (row, loaded) => void (async () => {
+      if (!free()) return
       const m = new Map<number, string | null>()
       for (let c = 0; c < structure.columns.length; c++) {
         if (structure.columns[c]!.locked) continue
@@ -101,9 +107,9 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
       }
       setEdits((e) => ({ ...e, added: [...e.added, m] }))
     })().catch(showError),
-    revert: (rows) => setEdits((e) => revert(e, base, rows)),
+    revert: (rows) => { if (free()) setEdits((e) => revert(e, base, rows)) },
     }
-  }, [canEdit, editable, structure, edits, base, jobId])
+  }, [canEdit, editable, frozen, structure, edits, base, jobId])
 
   const apply = async () => {
     if (!structure) return
@@ -120,6 +126,7 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
       const n = await api.applyChanges(tab.profileId, req, p.token)
       toast('info', `${n} perubahan tersimpan.`)
       setEdits(none())
+      setSavedJob(jobId ?? '')
       patchTab(tabId, { pending: 0, count: null })
       browse(tabId)
     } catch (e) {
@@ -141,7 +148,7 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
         <button className="tool" title="Refresh (F5)" disabled={isBusy(job)} onClick={() => browse(tab.id)}><RefreshCw size={14} />Refresh</button>
         <button className="tool" aria-pressed={filtering} disabled={!structure} onClick={() => setFiltering(!filtering)}><FilterIcon size={14} />Saring{request.filters.length > 0 && ` (${request.filters.length})`}</button>
         <button className="tool" disabled={!shown || !r?.rowCount} onClick={() => setExporting(true)}>Export…</button>{tab.ref.kind === 'table' && <button className="tool" onClick={() => importInto(tab.profileId, tab.ref)}>Import…</button>}
-        {canEdit && <button className="tool" disabled={!shown} onClick={() => setEdits((e) => ({ ...e, added: [...e.added, new Map()] }))}><Plus size={14} />Tambah baris</button>}
+        {canEdit && <button className="tool" disabled={!shown || frozen} onClick={() => setEdits((e) => ({ ...e, added: [...e.added, new Map()] }))}><Plus size={14} />Tambah baris</button>}
         {pending > 0 && <><button className="btn btn-primary" disabled={applying} onClick={() => void apply()}>Cek dan simpan ({pending})…</button><button className="btn" disabled={applying} onClick={() => setEdits(none())}>Buang</button></>}
         {isBusy(job) && <button className="tool" onClick={() => cancelTable(tab.id)}><Square size={12} />Stop</button>}
         <span className="flex-1" />
@@ -154,7 +161,7 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
         {total === null && <button className="tool" disabled={isBusy(counting)} title="Menjalankan COUNT(*), bisa lama di tabel besar" onClick={() => countRows(tab.id)}>{isBusy(counting) ? 'Menghitung…' : 'Hitung baris'}</button>}
       </div>
       {filtering && structure && <Filters key={JSON.stringify(request.filters)} tab={tab} columns={structure.columns} onClose={() => setFiltering(false)} />}
-      <div className="flex-1 min-h-0 relative">
+      <div className="flex-1 min-h-0 relative" aria-busy={frozen}>
         {active && shown?.error && <div className="p-4"><p className="text-danger whitespace-pre-line select-text">{errorText(shown.error)}</p><button className="btn mt-3" onClick={() => browse(tab.id)}>Coba lagi</button></div>}
         {active && r && shown && !shown.error && (r.rowCount + edits.added.length > 0
           ? <Grid key={job!.id} jobId={job!.id} result={0} columns={r.columns} rowCount={r.rowCount} firstRow={start} sorts={request.sorts} onSort={sort} onSelection={setRows} edit={edit} layout={tab.id} source={{ profileId: tab.profileId, ref: tab.ref }} />

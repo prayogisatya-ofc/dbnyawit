@@ -22,6 +22,10 @@ for (const engine of ['mysql', 'sqlserver']) {
       await r.getByRole('button', { name: 'Simpan ke database' }).click()
       return text
     }
+    const reloaded = async () => {
+      await page.getByRole('button', { name: /^Cek dan simpan/ }).waitFor({ state: 'detached' })
+      await page.locator('[aria-busy=true]').waitFor({ state: 'detached' })
+    }
 
     // Cancelling leaves the row alone.
     await cell(h, 'Egrek').dblclick()
@@ -46,6 +50,7 @@ for (const engine of ['mysql', 'sqlserver']) {
     const text = await save()
     assert.match(text, /kolom acuan pilihanmu: item/)
     await page.getByText('1 perubahan tersimpan.').waitFor()
+    await reloaded()
     await cell(h, 'Egrek baja').waitFor()
 
     // Two rows have this item: refused, and the dialog comes back to choose better.
@@ -58,6 +63,7 @@ for (const engine of ['mysql', 'sqlserver']) {
     await d.getByRole('button', { name: 'Pakai acuan ini' }).click()
     await page.getByRole('button', { name: 'Acuan: item, shelf' }).waitFor()
     await save()
+    await reloaded()
     await cell(h, '20').waitFor({ state: 'detached' })
     await cell(h, '25').waitFor()
     await cell(h, '10').waitFor()
@@ -75,7 +81,28 @@ for (const engine of ['mysql', 'sqlserver']) {
     await cell(h, 'Dodos').click()
     await page.keyboard.press('Delete')
     await save()
+    await reloaded()
     await cell(h, 'Dodos').waitFor({ state: 'detached' })
+
+    // While a save waits for someone else's lock, nothing else can be marked and then lost.
+    const sql = async (q) => { await type(h, q); await page.keyboard.press('Control+Shift+Enter'); await page.getByText('Selesai', { exact: false }).first().waitFor() }
+    await page.getByRole('button', { name: 'SQL baru', exact: true }).click()
+    await sql(`${engine === 'mysql' ? 'START TRANSACTION' : 'BEGIN TRANSACTION'};\nUPDATE stock SET qty = qty WHERE item = 'Egrek baja'`)
+    await page.getByRole('tab', { name: /^stock/ }).click()
+    await cell(h, '5').dblclick()
+    await page.getByLabel('Ubah qty').fill('6')
+    await page.keyboard.press('Enter')
+    await save()
+    await cell(h, 'Pupuk').first().click()
+    await page.keyboard.press('Delete')
+    await page.getByText('Perubahan sebelumnya masih disimpan. Tunggu sebentar.').waitFor()
+    assert.equal(await page.locator('[data-state=deleted]').count(), 0)
+    await page.getByRole('tab', { name: /^Query/ }).click()
+    await sql('COMMIT')
+    await page.keyboard.press('Control+w')
+    await page.getByRole('dialog').getByRole('button', { name: 'Jangan simpan' }).click()
+    await reloaded()
+    await cell(h, '6').waitFor()
 
     // The choice outlives the tab, but the table itself still has no key.
     await page.getByRole('tab', { name: 'Struktur', exact: true }).click()
@@ -87,7 +114,7 @@ for (const engine of ['mysql', 'sqlserver']) {
     await page.getByRole('button', { name: 'SQL baru', exact: true }).click()
     await type(h, 'SELECT COUNT(*) AS n, SUM(qty) AS total FROM stock')
     await page.keyboard.press('Control+Enter')
-    await cell(h, '42').waitFor() // 10 + 25 + 5 + 1 + 1
+    await cell(h, '43').waitFor() // 10 + 25 + 6 + 1 + 1
     assert.deepEqual(h.problems, [])
   })
 }

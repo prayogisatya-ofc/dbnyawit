@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"dbnyawit/internal/domain"
 )
@@ -85,9 +84,9 @@ func TestCheckWithoutAnAnswer(t *testing.T) {
 	if i, err := Check(context.Background(), "1.0.0", System{}); err != nil || i.Newer {
 		t.Errorf("no releases: %+v %v", i, err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
-	defer cancel()
-	if _, err := Check(ctx, "1.0.0", System{}); domain.AsError(err).Code != domain.CodeNetwork {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Check(ctx, "1.0.0", System{}); err == nil || domain.AsError(err).Code != domain.CodeNetwork {
 		t.Errorf("%v", err)
 	}
 }

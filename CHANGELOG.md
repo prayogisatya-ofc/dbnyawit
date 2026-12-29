@@ -6,6 +6,7 @@ Mulai 1.0.0-rc.5 catatan ini ditulis dalam bahasa Indonesia, karena tampil juga 
 
 - Menu Tampilan punya `Cek pembaruan…`. DBNyawit menanyakan rilis terbaru ke GitHub cuma waktu kamu klik, lalu membuka unduhannya di browser.
 - Baris di tabel tanpa primary key sekarang bisa diubah dan dihapus. DBNyawit minta kamu memilih kolom acuan, dan pilihan itu tidak mengubah tabelnya.
+- Tabel dikunci selama perubahan disimpan. Dulu perubahan yang kamu buat di saat itu bisa hilang tanpa pemberitahuan.
 - Kalau sebuah dialog dibuka tepat setelah menutup tab SQL, ketikanmu tidak lagi nyasar ke editor di belakangnya.
 
 ## 1.0.0-rc.4, 2026-12-29
