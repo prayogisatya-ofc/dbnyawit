@@ -65,6 +65,7 @@ func TestActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer s.Close() // Windows does not delete an open file
 	p, err := s.SaveProfile(domain.Profile{Name: "a", Engine: domain.MySQL, Host: "h", User: "u"})
 	if err != nil {
 		t.Fatal(err)

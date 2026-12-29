@@ -63,7 +63,7 @@ module.exports = (engine) => {
     await d.getByRole('button', { name: 'Cabut orders' }).click()
     await d.getByRole('button', { name: 'stock', exact: true }).click()
     await d.getByRole('button', { name: 'Tabel lain…' }).click()
-    await d.getByLabel('Tabel lain').selectOption('log_lines')
+    await d.getByLabel('Tabel lain', { exact: true }).selectOption('log_lines')
     await d.getByRole('alert').getByText(/Pilih dulu kolom/).waitFor()
     assert.equal(await d.getByRole('button', { name: 'Panen hasilnya' }).isDisabled(), true)
     await d.getByLabel('Kolom stock').selectOption('item')
@@ -71,6 +71,21 @@ module.exports = (engine) => {
     await has(/ON \w+\.line = \w+\.item/)
     await d.getByRole('button', { name: 'Taruh di editor' }).click()
     assert.match(await page.locator('.cm-content:visible').innerText(), /LEFT JOIN/)
+
+    // A table of another database on the same server.
+    await page.getByRole('button', { name: 'Rakit query' }).first().click()
+    await d.getByRole('button', { name: 'Cabut stock' }).click()
+    await d.getByRole('button', { name: 'orders', exact: true }).click()
+    await d.getByRole('button', { name: 'Tabel lain…' }).click()
+    await d.getByLabel('Database').selectOption('nyawit_big')
+    await d.getByLabel('Tabel lain', { exact: true }).selectOption('events')
+    await d.getByRole('region', { name: 'nyawit_big.events' }).waitFor()
+    await d.getByLabel('Kolom orders').selectOption('id')
+    await d.getByLabel('Kolom nyawit_big.events').selectOption('id')
+    await has(/LEFT JOIN nyawit_big\.(dbo\.)?events AS e ON e\.id = o\.id/)
+    await h.shot(`${engine}-lintas`)
+    await d.getByRole('button', { name: 'Panen hasilnya' }).click()
+    await page.getByRole('tab', { name: /Hasil 1 \(100\)/ }).waitFor()
 
     // ---- JOIN completion ----
     await type(h, 'SELECT * FROM orders o JOIN')

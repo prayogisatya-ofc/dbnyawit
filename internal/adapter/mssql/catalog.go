@@ -94,7 +94,7 @@ func (a *Adapter) Structure(ctx context.Context, db *sql.DB, ref domain.ObjectRe
 	st := &domain.Structure{Ref: ref, Columns: []domain.Column{}, Indexes: []domain.Index{}, ForeignKeys: []domain.ForeignKey{}, Checks: []domain.Rule{}, Triggers: []domain.Rule{}}
 	// Alias types resolve to their system type through system_type_id.
 	rows, err := db.QueryContext(ctx, fmt.Sprintf(`SELECT c.name, c.column_id, ISNULL(b.name, t.name), c.max_length, c.precision, c.scale, c.is_nullable,
-		dc.definition, c.is_identity, c.is_computed, ISNULL(CONVERT(nvarchar(4000), p.value), N'')
+		dc.definition, c.is_identity, c.is_computed, ISNULL(CONVERT(nvarchar(4000), p.value), N''), ISNULL(c.collation_name, N'')
 		FROM %[1]s.sys.columns c JOIN %[1]s.sys.types t ON t.user_type_id = c.user_type_id
 		LEFT JOIN %[1]s.sys.types b ON b.user_type_id = c.system_type_id AND b.is_user_defined = 0 AND t.is_assembly_type = 0
 		LEFT JOIN %[1]s.sys.default_constraints dc ON dc.object_id = c.default_object_id
@@ -109,7 +109,7 @@ func (a *Adapter) Structure(ctx context.Context, db *sql.DB, ref domain.ObjectRe
 		var c domain.Column
 		var colID, maxLen int
 		var def sql.NullString
-		if err := rows.Scan(&c.Name, &colID, &c.BaseType, &maxLen, &c.Prec, &c.Scale, &c.Nullable, &def, &c.Identity, &c.Computed, &c.Comment); err != nil {
+		if err := rows.Scan(&c.Name, &colID, &c.BaseType, &maxLen, &c.Prec, &c.Scale, &c.Nullable, &def, &c.Identity, &c.Computed, &c.Comment, &c.Collation); err != nil {
 			return nil, err
 		}
 		c.Ordinal = len(st.Columns) + 1

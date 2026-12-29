@@ -84,6 +84,9 @@ type Dialect interface {
 	// Comparable returns the expression to compare a column, or "" if the type
 	// cannot be compared.
 	Comparable(col domain.Column, quoted string) string
+	// Collate returns what to add to one side when two text columns are compared
+	// that the server would refuse to compare as they are, or "".
+	Collate(a, b domain.Column) string
 	Page(selectFrom, orderBy string, limit, offset int) string
 	// Contains returns a LIKE pattern expression with escaping applied.
 	Contains(quoted string, text string, n int) (string, any)

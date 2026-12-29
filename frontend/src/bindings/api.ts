@@ -34,7 +34,7 @@ export interface DbObject { name: string; kind: ObjectKind; comment: string }
 export interface ObjectRef { database: string; schema: string; name: string; kind: ObjectKind }
 export interface Column {
   name: string; ordinal: number; type: string; baseType: string; kind: Kind; length: number; precision: number; scale: number
-  nullable: boolean; default: string | null; identity: boolean; computed: boolean; comment: string; locked: string; matchable: boolean
+  nullable: boolean; default: string | null; identity: boolean; computed: boolean; comment: string; collation: string; locked: string; matchable: boolean
 }
 export interface Index { name: string; unique: boolean; primary: boolean; type: string; columns: string[]; included: string[]; partial: boolean }
 export interface ForeignKey { name: string; columns: string[]; refSchema: string; refTable: string; refColumns: string[]; onUpdate: string; onDelete: string }

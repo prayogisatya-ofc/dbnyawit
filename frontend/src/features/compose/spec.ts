@@ -3,10 +3,15 @@ import type { Agg, Column, ObjectRef, Relation, Spec, SpecTable, Structure } fro
 export const empty = (database: string): Spec => ({ database, tables: [], picks: [], filters: [], sort: -1, desc: false, limit: 100 })
 export const sameRef = (a: ObjectRef, b: ObjectRef) => a.database === b.database && a.schema === b.schema && a.name === b.name
 
-/** Names for people. The same table twice gets a number. */
-export function titles(tables: SpecTable[]): string[] {
+/** Names for people: with the database when it is not the one the query runs in. The same table twice gets a number. */
+export function titles(s: Pick<Spec, 'tables' | 'database'>): string[] {
   const seen = new Map<string, number>()
-  return tables.map((t) => { const n = (seen.get(t.ref.name) ?? 0) + 1; seen.set(t.ref.name, n); return n > 1 ? `${t.ref.name} (${n})` : t.ref.name })
+  return s.tables.map(({ ref }) => {
+    const name = ref.database === s.database ? ref.name : `${ref.database}.${ref.name}`
+    const n = (seen.get(name) ?? 0) + 1
+    seen.set(name, n)
+    return n > 1 ? `${name} (${n})` : name
+  })
 }
 
 /** Ticks what is worth seeing first: a small first table whole, of a joined one its name-like column. */
@@ -70,13 +75,15 @@ export const aggsFor = (c: Column) => AGGS.filter(([a]) => (a !== 'sum' && a !==
 /** The query in plain words, one sentence per step. */
 export function story(s: Spec): string[] {
   if (!s.tables.length) return []
-  const n = titles(s.tables), sum = s.picks.some((p) => p.agg), plain = s.picks.filter((p) => !p.agg)
+  const n = titles(s), sum = s.picks.some((p) => p.agg), plain = s.picks.filter((p) => !p.agg)
   const out = [`Mulai dari ${n[0]}.`]
   s.tables.forEach((t, i) => {
     if (i) out.push(t.keep ? `Tempelkan ${n[i]} ke ${n[t.left]}. ${n[t.left]} yang tidak punya ${n[i]} tetap tampil.` : `Tempelkan ${n[i]} ke ${n[t.left]}. Cuma yang punya pasangan yang tampil.`)
   })
   if (s.filters.length) out.push(`Saring: cuma baris yang memenuhi ${s.filters.length === 1 ? 'saringannya' : `${s.filters.length} saringan sekaligus`}.`)
   if (sum) out.push(plain.length ? `Ringkas per ${plain.map((p) => p.column).join(', ')}.` : 'Ringkas semuanya jadi satu baris.')
+  const far = [...new Set(s.tables.map((t) => t.ref.database).filter((d) => d !== s.database))]
+  if (far.length) out.push(`Jalankan dari database ${s.database}. Tabel dari ${far.join(', ')} ikut lewat namanya yang lengkap.`)
   const by = s.picks[s.sort]
   if (by) out.push(`Urutkan dari ${by.column} yang paling ${s.desc ? 'besar' : 'kecil'}.`)
   if (s.limit) out.push(`Ambil paling banyak ${s.limit.toLocaleString('id-ID')} baris.`)

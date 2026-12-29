@@ -157,6 +157,77 @@ func TestComposedQueries(t *testing.T) {
 	})
 }
 
+// Tables of two databases on one server, whose text columns do not compare as they are.
+func TestComposeAcrossDatabases(t *testing.T) {
+	every(t, func(t *testing.T, r *rig) {
+		ctx := context.Background()
+		other := "dbn kebun"
+		r.run("t", r.pick("DROP DATABASE IF EXISTS [dbn kebun]", "DROP DATABASE IF EXISTS `dbn kebun`"))
+		r.ok("t", r.pick("CREATE DATABASE [dbn kebun] COLLATE Latin1_General_BIN2", "CREATE DATABASE `dbn kebun` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
+		defer r.run("t", r.pick("DROP DATABASE IF EXISTS [dbn kebun]", "DROP DATABASE IF EXISTS `dbn kebun`"))
+		in := func(n string) string { return r.pick("[dbn kebun].dbo."+n, "`dbn kebun`."+n) }
+		r.run("t", r.pick("DROP TABLE IF EXISTS lintas", "DROP TABLE IF EXISTS `dbn kebun`.lintas_harga, lintas"))
+		r.ok("t", "CREATE TABLE lintas (id INT PRIMARY KEY, kode VARCHAR(20)"+r.pick(" COLLATE Latin1_General_CI_AS", " CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci")+", latin VARCHAR(20)"+r.pick("", " CHARACTER SET latin1")+")")
+		r.ok("t", "CREATE TABLE "+in("lintas")+" (id INT PRIMARY KEY, kode VARCHAR(20) NULL)")
+		r.ok("t", "INSERT INTO lintas VALUES (1, 'a', 'a'), (2, 'b', 'b'), (3, 'c', 'c')")
+		r.ok("t", "INSERT INTO "+in("lintas")+" VALUES (10, 'a'), (20, 'b')")
+		c, _ := r.mgr.Get(r.p.ID)
+		build := func(col string, home string) compose.Result {
+			t.Helper()
+			ref := func(db string) domain.ObjectRef {
+				return domain.ObjectRef{Database: db, Schema: r.pick("dbo", ""), Name: "lintas", Kind: domain.ObjTable}
+			}
+			s := compose.Spec{Database: home, Tables: []compose.Table{{Ref: ref("dbn_test")}, {Ref: ref(other), On: []compose.Pair{{Left: col, Right: "kode"}}, Keep: true}},
+				Picks: []compose.Pick{{Table: 0, Column: "id"}, {Table: 1, Column: "id"}, {Table: 1, Column: "kode"}}, Sort: 0}
+			var st []*domain.Structure
+			for _, x := range s.Tables {
+				v, err := r.meta.Structure(ctx, r.p.ID, x.Ref, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				st = append(st, v)
+			}
+			res, err := compose.Build(c.Adapter, s, st)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return res
+		}
+		for _, col := range []string{"kode", "latin"} {
+			res := build(col, "dbn_test")
+			if !strings.Contains(res.SQL, "FROM "+r.pick("dbo.", "")+"lintas AS l\n") || !strings.Contains(res.SQL, "JOIN "+in("lintas")+" AS l2") || !strings.Contains(res.SQL, "l2.id AS lintas_id_2") {
+				t.Error(res.SQL)
+			}
+			if col == "kode" && (len(res.Notes) != 1 || !strings.Contains(res.SQL, "COLLATE")) {
+				t.Errorf("%s %q", res.SQL, res.Notes)
+			}
+			s := r.ok("t", res.SQL)
+			j, _ := r.exec.Job(s.ID)
+			p, err := j.ReadPage(0, 0, 10)
+			if err != nil || len(p.Rows) != 3 || p.Rows[0][1].Text != "10" || p.Rows[1][2].Text != "b" || !p.Rows[2][1].Null {
+				t.Errorf("%s\n%v %v", res.SQL, p.Rows, err)
+			}
+		}
+		// Seen from the other database, the names turn around.
+		if res := build("kode", other); !strings.Contains(res.SQL, "FROM "+r.pick("dbn_test.dbo.lintas", "dbn_test.lintas")+" AS l\n") || strings.Contains(res.SQL, "kebun") {
+			t.Error(res.SQL)
+		}
+		if r.p.Engine != domain.SQLServer { // MySQL has foreign keys between databases
+			r.ok("t", "CREATE TABLE "+in("lintas_harga")+" (id INT PRIMARY KEY, lintas_id INT, FOREIGN KEY (lintas_id) REFERENCES dbn_test.lintas (id))")
+			defer r.run("t", "DROP TABLE IF EXISTS lintas")
+			for _, db := range []string{other, "dbn_test"} {
+				l, err := r.meta.Relations(ctx, r.p.ID, db, true)
+				if err != nil || !slices.ContainsFunc(l.Items, func(x domain.Relation) bool {
+					return x.From.Database == other && x.To.Database == "dbn_test" && x.To.Name == "lintas"
+				}) {
+					t.Errorf("%s: %v %v", db, l.Items, err)
+				}
+			}
+			r.run("t", "DROP TABLE "+in("lintas_harga"))
+		}
+	})
+}
+
 // A name left without quotes must work as table, alias and column name.
 func TestNamesNeedNoQuotes(t *testing.T) {
 	every(t, func(t *testing.T, r *rig) {

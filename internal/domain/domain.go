@@ -294,20 +294,21 @@ type Object struct {
 }
 
 type Column struct {
-	Name     string  `json:"name"`
-	Ordinal  int     `json:"ordinal"`
-	Type     string  `json:"type"`     // full type, e.g. decimal(38,10)
-	BaseType string  `json:"baseType"` // e.g. decimal
-	Kind     Kind    `json:"kind"`
-	Length   int64   `json:"length"` // -1 = max, 0 = n/a
-	Prec     int     `json:"precision"`
-	Scale    int     `json:"scale"`
-	Nullable bool    `json:"nullable"`
-	Default  *string `json:"default"`
-	Identity bool    `json:"identity"` // auto_increment / identity
-	Computed bool    `json:"computed"`
-	Comment  string  `json:"comment"`
-	Locked   string  `json:"locked"` // why the grid cannot write it, or empty
+	Name      string  `json:"name"`
+	Ordinal   int     `json:"ordinal"`
+	Type      string  `json:"type"`     // full type, e.g. decimal(38,10)
+	BaseType  string  `json:"baseType"` // e.g. decimal
+	Kind      Kind    `json:"kind"`
+	Length    int64   `json:"length"` // -1 = max, 0 = n/a
+	Prec      int     `json:"precision"`
+	Scale     int     `json:"scale"`
+	Nullable  bool    `json:"nullable"`
+	Default   *string `json:"default"`
+	Identity  bool    `json:"identity"` // auto_increment / identity
+	Computed  bool    `json:"computed"`
+	Comment   string  `json:"comment"`
+	Collation string  `json:"collation"` // of text columns, else empty
+	Locked    string  `json:"locked"`    // why the grid cannot write it, or empty
 	// Matchable says that a value shown in the grid finds exactly the same value
 	// again, so the user may choose the column to tell rows apart.
 	Matchable bool `json:"matchable"`

@@ -210,6 +210,7 @@ var tsqlWords = map[int]string{
 	1801: wExists, 1913: wExists, 2714: wExists,
 	1911: "Kolom yang mau diindex tidak ada di tabelnya.",
 	2601: wDuplicate, 2627: wDuplicate,
+	468:  "Dua teks yang dibandingkan punya collation yang beda. Tambahkan COLLATE DATABASE_DEFAULT di salah satunya.",
 	2628: wTooLong, 8152: wTooLong,
 	2715: "Tipe data itu tidak dikenal. Cek ejaannya.",
 	2760: "Schema itu tidak ada, atau user kamu tidak boleh memakainya.",

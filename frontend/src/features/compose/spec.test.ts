@@ -39,8 +39,14 @@ describe('query builder', () => {
     expect(toggle(s, 1, 'name', ['id', 'name']).sort).toBe(-1)
   })
   it('names twins and tells the story', () => {
-    expect(titles(chain().tables)).toEqual(['orders', 'customers', 'customers (2)', 'items'])
+    expect(titles(chain())).toEqual(['orders', 'customers', 'customers (2)', 'items'])
     expect(story(chain()).slice(0, 3)).toEqual(['Mulai dari orders.', 'Tempelkan customers ke orders. orders yang tidak punya customers tetap tampil.', 'Tempelkan customers (2) ke customers. customers yang tidak punya customers (2) tetap tampil.'])
+  })
+  it('names the database of a table from elsewhere', () => {
+    const s = addTable(chain(), { ref: { ...ref('customers'), database: 'arsip' }, left: 1, on: [{ left: 'id', right: 'id' }], keep: true }, [])
+    expect(titles(s)).toEqual(['orders', 'customers', 'customers (2)', 'items', 'arsip.customers'])
+    expect(story(s).some((x) => x.includes('Tabel dari arsip'))).toBe(true)
+    expect(story(chain()).some((x) => x.includes('lengkap'))).toBe(false)
   })
   it('ticks a name-like column of a joined table', () => {
     const c = (name: string, kind: string) => ({ name, kind }) as Structure['columns'][number]

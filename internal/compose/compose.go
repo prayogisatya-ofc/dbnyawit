@@ -73,6 +73,7 @@ type writer struct {
 	spec  Spec
 	st    []*domain.Structure
 	alias []string
+	mixed []string // column pairs with different collations
 }
 
 // Build writes the statement. st holds the structure of each table, in order.
@@ -150,7 +151,7 @@ func (w *writer) picks() (sel, group []string, order string, err error) {
 		return sel, nil, "", nil
 	}
 	summed := slices.ContainsFunc(w.spec.Picks, func(p Pick) bool { return p.Agg != "" })
-	names := map[string]int{}
+	names, given := map[string]int{}, map[string]int{}
 	for _, p := range w.spec.Picks {
 		if p.Agg == "" {
 			names[strings.ToLower(p.Column)]++
@@ -208,6 +209,10 @@ func (w *writer) picks() (sel, group []string, order string, err error) {
 			// Names may be as long as the server allows; a joined one may not fit.
 			if r := []rune(as); len(r) > 60 {
 				as = string(r[:60])
+			}
+			// The same table twice, or of the same name in two databases.
+			if given[strings.ToLower(as)]++; given[strings.ToLower(as)] > 1 {
+				as = fmt.Sprint(as, "_", given[strings.ToLower(as)])
 			}
 			n, err := adapter.Name(w.a, as)
 			if err != nil {
@@ -268,6 +273,10 @@ func (w *writer) from() ([]string, error) {
 			}
 			if lq, rq = w.a.Comparable(l, lq), w.a.Comparable(r, rq); lq == "" || rq == "" {
 				return nil, bad("Kolom %s dan %s tidak bisa dibandingkan", p.Left, p.Right)
+			}
+			if col := w.a.Collate(l, r); col != "" {
+				lq += col
+				w.mixed = append(w.mixed, fmt.Sprintf("%s.%s dan %s.%s", w.st[t.Left].Ref.Name, l.Name, t.Ref.Name, r.Name))
 			}
 			on = append(on, rq+" = "+lq)
 		}
@@ -383,6 +392,9 @@ func many(st *domain.Structure, cols []string) bool {
 
 func (w *writer) notes() []string {
 	var out []string
+	for _, m := range w.mixed {
+		out = append(out, fmt.Sprintf("Aturan banding teks (collation) kolom %s beda, jadi ditambahkan COLLATE. Di tabel besar JOIN-nya bisa lebih lambat.", m))
+	}
 	name := func(i int) string { return w.st[i].Ref.Name }
 	// optional says that rows without this table are kept.
 	optional := make([]bool, len(w.st))

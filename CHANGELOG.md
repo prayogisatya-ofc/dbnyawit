@@ -8,7 +8,7 @@ Mulai 1.0.0-rc.5 catatan ini ditulis dalam bahasa Indonesia, karena tampil juga 
 - **Kebun koneksi.** Halaman awal menyapa kamu dan menampilkan satu pohon sawit per koneksi, yang berbuah kalau tersambung. Di bawahnya ada jumlah query 7 hari terakhir, tabel langganan, dan query tersimpan.
 - **Salin buat WhatsApp.** Klik kanan hasil query, lalu tabelnya jadi gambar yang tinggal ditempel di chat atau disimpan sebagai PNG.
 - **Error bahasa manusia.** Di bawah pesan error dari server ada artinya dan cara membetulkannya. Penjelasannya sudah ada di aplikasi, jadi tidak ada yang dikirim ke internet.
-- **Rakit query.** Pilih tabel, klik tabel yang nyambung, centang kolomnya, dan `JOIN`-nya tertulis sendiri. SQL-nya terlihat terus, lengkap dengan artinya. Ada peringatan kalau angkanya bisa terhitung dobel.
+- **Rakit query.** Pilih tabel, klik tabel yang nyambung, centang kolomnya, dan `JOIN`-nya tertulis sendiri. SQL-nya terlihat terus, lengkap dengan artinya. Ada peringatan kalau angkanya bisa terhitung dobel. Tabelnya boleh dari database lain, asal di server yang sama.
 - Di editor, setelah mengetik `JOIN`, sarannya langsung lengkap sampai `ON` kalau tabelnya punya foreign key.
 - Dialog lebar tidak lagi terpotong di jendela kecil.
 

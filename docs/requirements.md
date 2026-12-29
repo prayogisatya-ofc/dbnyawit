@@ -106,7 +106,7 @@ Not in the PRD.
 | Start screen with connections and activity | Tested | `TestActivity`, `garden.test.ts`, `sawit.cjs` |
 | Picture of a result for a chat | Tested | `picture.test.ts`, `sawit.cjs`. The clipboard was tried by hand in WebKitGTK; not on Windows |
 | Explained server errors | Tested | `TestExplainedErrors` on nine servers, `sawit.cjs` |
-| Query builder and completion after `JOIN` | Tested | `TestComposedQueries` and `TestNamesNeedNoQuotes` on nine servers, `TestGuess`, `spec.test.ts`, `sawit.cjs` |
+| Query builder and completion after `JOIN` | Tested | `TestComposedQueries`, `TestComposeAcrossDatabases` and `TestNamesNeedNoQuotes` on nine servers, `TestGuess`, `spec.test.ts`, `sawit.cjs` |
 
 ## Acceptance cases
 

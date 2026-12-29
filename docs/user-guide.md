@@ -54,6 +54,7 @@ Lupa cara menulis `JOIN`? Buka `Rakit query` dari halaman awal, menu `Query`, at
 - Centang kolom yang mau dilihat. Di sebelah kolom bisa dipilih `jumlahkan`, `hitung ada berapa`, dan lainnya. Kolom yang tidak diringkas jadi kelompoknya.
 - SQL-nya selalu terlihat di kanan. `Panen hasilnya` menjalankannya di tab baru, `Taruh di editor` cuma membukanya.
 - Tabel tanpa foreign key ditambah lewat `Tabel lain…`. Kalau DBNyawit menebak kolom sambungannya dari nama, ada tanda `tebakan, cek dulu`.
+- Tabel dari database lain di server yang sama juga bisa: klik `Tabel lain…`, lalu ganti databasenya. Tabel dari server atau koneksi yang berbeda tidak bisa digabung, karena satu query cuma dikerjakan satu server.
 - Perhatikan peringatan berwarna kuning. Contohnya, total bisa terhitung dobel kalau satu pesanan ditempeli banyak barang.
 
 ## Menulis dan menjalankan SQL

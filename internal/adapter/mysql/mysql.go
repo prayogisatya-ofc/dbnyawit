@@ -180,6 +180,16 @@ func (a *Adapter) Comparable(col domain.Column, quoted string) string {
 	return quoted
 }
 
+// Collate only acts within one character set. The server converts between a
+// Unicode and another character set by itself.
+func (a *Adapter) Collate(l, r domain.Column) string {
+	set := func(c domain.Column) string { s, _, _ := strings.Cut(c.Collation, "_"); return s }
+	if l.Collation == "" || l.Collation == r.Collation || set(l) != set(r) {
+		return ""
+	}
+	return " COLLATE " + r.Collation
+}
+
 func (a *Adapter) Page(selectFrom, orderBy string, limit, offset int) string {
 	if orderBy != "" {
 		selectFrom += " ORDER BY " + orderBy

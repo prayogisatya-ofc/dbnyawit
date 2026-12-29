@@ -190,6 +190,13 @@ func (a *Adapter) Comparable(col domain.Column, quoted string) string {
 	return quoted
 }
 
+func (a *Adapter) Collate(l, r domain.Column) string {
+	if l.Collation == "" || r.Collation == "" || l.Collation == r.Collation {
+		return ""
+	}
+	return " COLLATE DATABASE_DEFAULT"
+}
+
 func (a *Adapter) Page(selectFrom, orderBy string, limit, offset int) string {
 	if orderBy == "" {
 		orderBy = "(SELECT NULL)"

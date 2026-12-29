@@ -1,5 +1,5 @@
 import { AlertTriangle, KeyRound, Link2, Plus, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, type Agg, type FilterOp, type ObjectRef, type Pair, type Relation, type Spec, type Structure } from '../../bindings/api'
 import { copy, newSql, runInNewTab } from '../../app/actions'
 import { Modal } from '../../components/Overlay'
@@ -24,7 +24,31 @@ function Fruits({ keep }: { keep: boolean }) {
   )
 }
 
-function First({ tables, onPick }: { tables: string[] | null; onPick: (name: string) => void }) {
+interface Place { database: string; schema: string }
+/** Lists the tables of one database, or null while loading. */
+function useTables(profileId: string, { database, schema }: Place, hasSchemas: boolean): string[] | null {
+  const [tables, setTables] = useState<string[] | null>(null)
+  useEffect(() => {
+    let live = true
+    setTables(null)
+    if (!database || (hasSchemas && !schema)) return
+    api.objects(profileId, database, schema, 'table', false).then((l) => { if (live) setTables(l.items.map((o) => o.name)) }, (e) => { if (live) { setTables([]); showError(e) } })
+    return () => { live = false }
+  }, [profileId, database, schema, hasSchemas])
+  return tables
+}
+
+/** Database and, on SQL Server, schema. */
+function PlaceSelect({ profileId, place, dbs, hasSchemas, onChange }: { profileId: string; place: Place; dbs: string[]; hasSchemas: boolean; onChange: (p: Place) => void }) {
+  const { database, schema } = place
+  const [schemas, setSchemas] = useState<string[]>([])
+  useEffect(() => { if (hasSchemas && database) api.schemas(profileId, database, false).then((l) => setSchemas(l.items), showError) }, [profileId, database, hasSchemas])
+  return <>
+    <select className="field w-44" aria-label="Database" value={database} onChange={(e) => onChange({ database: e.target.value, schema: hasSchemas ? 'dbo' : '' })}>{!database && <option value="">Pilih database</option>}{(dbs.includes(database) || !database ? dbs : [database, ...dbs]).map((d) => <option key={d}>{d}</option>)}</select>
+    {hasSchemas && <select className="field w-32" aria-label="Schema" value={schema} onChange={(e) => onChange({ database, schema: e.target.value })}>{(schemas.includes(schema) ? schemas : [schema, ...schemas]).map((d) => <option key={d}>{d}</option>)}</select>}</>
+}
+
+function First({ tables, onPick, children }: { tables: string[] | null; onPick: (name: string) => void; children: ReactNode }) {
   const [q, setQ] = useState('')
   const shown = tables?.filter((t) => t.toLowerCase().includes(q.trim().toLowerCase())) ?? []
   return (
@@ -33,6 +57,7 @@ function First({ tables, onPick }: { tables: string[] | null; onPick: (name: str
       <div className="flex-1 flex flex-col gap-2 min-w-0">
         <h3 className="font-semibold text-base">Tanam tabel pertama</h3>
         <p className="text-muted">Pilih tabel yang jadi pokok pertanyaanmu. Mau lihat pesanan beserta pelanggannya? Mulai dari tabel pesanan.</p>
+        <div className="flex gap-1.5">{children}</div>
         <input className="field" data-autofocus aria-label="Cari tabel" placeholder="Cari tabel" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && shown[0]) onPick(shown[0]) }} />
         <div className="flex-1 overflow-auto border border-line rounded p-1" role="list" aria-label="Tabel">
           {!tables && <p className="p-2 text-muted">Memuat…</p>}
@@ -46,13 +71,11 @@ function First({ tables, onPick }: { tables: string[] | null; onPick: (name: str
 }
 
 export function ComposeDialog({ profileId, database: db0, schema: schema0, table }: { profileId: string; database: string; schema: string; table?: string }) {
-  const [database, setDatabase] = useState(db0)
-  const [schema, setSchema] = useState(schema0)
+  const [{ database, schema }, setHome] = useState<Place>({ database: db0, schema: schema0 })
+  const [other, setOther] = useState<Place>({ database: db0, schema: schema0 }) // where "Tabel lain" looks
   const place = JSON.stringify([profileId, database, schema])
   const [spec, setSpec] = useState<Spec>(() => (table ? empty(db0) : kept.get(place) ?? empty(db0)))
   const [dbs, setDbs] = useState<string[]>([])
-  const [schemas, setSchemas] = useState<string[]>([])
-  const [tables, setTables] = useState<string[] | null>(null)
   const [relations, setRelations] = useState<Relation[]>([])
   const [structures, setStructures] = useState<Record<string, Structure>>({})
   const [out, setOut] = useState<{ sql: string; notes: string[]; error: string }>({ sql: '', notes: [], error: '' })
@@ -60,22 +83,21 @@ export function ComposeDialog({ profileId, database: db0, schema: schema0, table
   const [adding, setAdding] = useState(false)
   const [hang, setHang] = useState(0) // the table that "Tabel lain" is joined to
   const hasSchemas = useApp((s) => !!s.conns[profileId]?.info?.capabilities.schemas)
-  const names = titles(spec.tables)
+  const names = titles(spec)
+  const tables = useTables(profileId, { database, schema }, hasSchemas), others = useTables(profileId, other, hasSchemas)
   const st = (i: number) => { const t = spec.tables[i]; return t && structures[keyOf(t.ref)] }
 
   useEffect(() => { kept.set(place, spec) }, [place, spec])
   useEffect(() => { api.databases(profileId, false).then((l) => setDbs(l.items), showError) }, [profileId])
-  useEffect(() => { if (hasSchemas && database) api.schemas(profileId, database, false).then((l) => setSchemas(l.items), showError) }, [profileId, database, hasSchemas])
+  // Keys of every database in use: MySQL allows them to point into another one.
+  const inUse = JSON.stringify([...new Set([database, ...spec.tables.map((t) => t.ref.database)])].filter(Boolean).sort())
   useEffect(() => {
     let live = true
-    setTables(null)
-    setRelations([])
-    if (!database || (hasSchemas && !schema)) return
-    api.objects(profileId, database, schema, 'table', false).then((l) => { if (live) setTables(l.items.map((o) => o.name)) }, (e) => { if (live) { setTables([]); showError(e) } })
     // Without the right to see keys everything still works, only without offers.
-    api.relations(profileId, database, false).then((l) => { if (live) setRelations(l.items) }, showError)
+    Promise.all((JSON.parse(inUse) as string[]).map((d) => api.relations(profileId, d, false).then((l) => l.items, (e) => { showError(e); return [] })))
+      .then((all) => { if (live) setRelations([...new Map(all.flat().map((r) => [JSON.stringify([r.name, r.from, r.to]), r])).values()]) })
     return () => { live = false }
-  }, [profileId, database, schema, hasSchemas])
+  }, [profileId, inUse])
 
   const load = async (ref: ObjectRef) => {
     const have = structures[keyOf(ref)]
@@ -96,15 +118,15 @@ export function ComposeDialog({ profileId, database: db0, schema: schema0, table
     if (table) void plant(table).catch(showError)
     else Promise.all(spec.tables.map((t) => load(t.ref))).catch((e) => { setSpec(empty(database)); showError(e) }) // a table is gone since
   })
-  const go = (d: string, s: string) => { setDatabase(d); setSchema(s); const next = kept.get(JSON.stringify([profileId, d, s])) ?? empty(d); setSpec(next); setHang(0); next.tables.forEach((t) => void load(t.ref).catch(showError)) }
+  const go = (p: Place) => { setHome(p); setOther(p); const next = kept.get(JSON.stringify([profileId, p.database, p.schema])) ?? empty(p.database); setSpec(next); setHang(0); next.tables.forEach((t) => void load(t.ref).catch(showError)) }
 
   const join = async (left: number, ref: ObjectRef, on: Pair[]) => {
     const s = await load(ref)
     setSpec((x) => addTable(x, { ref, left, on, keep: true }, firstPicks(s, true)))
   }
-  const other = async (name: string) => {
+  const addOther = async (name: string) => {
     setAdding(false)
-    const ref: ObjectRef = { database, schema, name, kind: 'table' }, left = Math.min(hang, spec.tables.length - 1), from = spec.tables[left]!.ref
+    const ref: ObjectRef = { ...other, name, kind: 'table' }, left = Math.min(hang, spec.tables.length - 1), from = spec.tables[left]!.ref
     const known = offers({ ...spec, tables: spec.tables.map((t) => ({ ...t, on: [] })) }, relations).find((o) => o.left === left && keyOf(o.ref) === keyOf(ref))
     const pairs = known?.on ?? await api.guessJoin(profileId, from, ref)
     if (!known && pairs.length) setGuessed((g) => new Set(g).add(JSON.stringify([keyOf(from), keyOf(ref), pairs])))
@@ -128,7 +150,7 @@ export function ComposeDialog({ profileId, database: db0, schema: schema0, table
   const patch = (i: number, p: Partial<Spec['tables'][number]>) => setSpec((s) => ({ ...s, tables: s.tables.map((t, k) => (k === i ? { ...t, ...p } : t)) }))
   const ready = !!out.sql && !out.error
   const leave = (f: () => void) => { openTool(null); f() }
-  const offerText = (o: Offer) => `${o.ref.schema && o.ref.schema !== schema ? o.ref.schema + '.' : ''}${o.ref.name}`
+  const offerText = (o: Offer) => [o.ref.database !== database && o.ref.database, o.ref.schema !== schema && o.ref.schema, o.ref.name].filter(Boolean).join('.')
 
   const card = (i: number) => {
     const s = st(i), t = spec.tables[i]!
@@ -181,20 +203,18 @@ export function ComposeDialog({ profileId, database: db0, schema: schema0, table
 
   return (
     <Modal title="Rakit query" width={1240} onClose={() => openTool(null)} footer={<>
-      <span className="mr-auto flex items-center gap-2">
-        <select className="field w-44" aria-label="Database" value={database} onChange={(e) => go(e.target.value, hasSchemas ? 'dbo' : '')}>{!database && <option value="">Pilih database</option>}{(dbs.includes(database) || !database ? dbs : [database, ...dbs]).map((d) => <option key={d}>{d}</option>)}</select>
-        {hasSchemas && <select className="field w-32" aria-label="Schema" value={schema} onChange={(e) => go(database, e.target.value)}>{(schemas.includes(schema) ? schemas : [schema, ...schemas]).map((d) => <option key={d}>{d}</option>)}</select>}</span>
+      <span className="mr-auto self-center text-muted">{spec.tables.length > 0 && <>Dijalankan di database <strong className="text-fg">{database}</strong>. Mau mulai dari database lain? Cabut dulu tabel pokoknya.</>}</span>
       <button className="btn" disabled={!ready} onClick={() => copy(out.sql, 'SQL')}>Salin SQL</button>
       <button className="btn" disabled={!ready} onClick={() => leave(() => void newSql({ profileId, database, text: out.sql, title: `Rakitan ${names[0]}` }))}>Taruh di editor</button>
       <button className="btn btn-primary" disabled={!ready} title="Jalankan di tab baru" onClick={() => leave(() => void runInNewTab(profileId, database, out.sql, `Rakitan ${names[0]}`).catch(showError))}>Panen hasilnya</button></>}>
       <div className="flex gap-4" style={{ height: '66vh' }}>
         <div className="flex-1 min-w-0 overflow-auto pr-1">
-          {!spec.tables.length ? <First key={place} tables={database ? tables : []} onPick={(n) => void plant(n).catch(showError)} /> : <>
+          {!spec.tables.length ? <First key={place} tables={database ? tables : []} onPick={(n) => void plant(n).catch(showError)}><PlaceSelect profileId={profileId} place={{ database, schema }} dbs={dbs} hasSchemas={hasSchemas} onChange={go} /></First> : <>
             {names.map((_, i) => <div key={i}>{i > 0 && joint(i)}{card(i)}</div>)}
             <div className="flex items-center gap-1.5 flex-wrap mt-3" role="group" aria-label="Tabel yang nyambung">
               <span className="text-muted">{suggestions.length ? 'Tabel yang nyambung:' : 'Tidak ada relasi lain.'}</span>
               {suggestions.slice(0, 12).map((o, k) => <button key={k} className="btn" title={`Tempelkan ke ${names[o.left]}`} onClick={() => void join(o.left, o.ref, o.on).catch(showError)}><Plus size={13} className="text-accent" />{offerText(o)}<span className="text-muted text-xs">{names[o.left]}.{o.on.map((p) => p.left).join(', ')}</span></button>)}
-              {adding ? <span className="flex items-center gap-1.5"><select className="field w-44" autoFocus aria-label="Tabel lain" value="" onChange={(e) => void other(e.target.value).catch(showError)}><option value="">Pilih tabel</option>{tables?.map((t) => <option key={t}>{t}</option>)}</select>
+              {adding ? <span className="flex items-center gap-1.5 flex-wrap"><PlaceSelect profileId={profileId} place={other} dbs={dbs} hasSchemas={hasSchemas} onChange={setOther} /><select className="field w-44" autoFocus aria-label="Tabel lain" value="" disabled={!others} onChange={(e) => void addOther(e.target.value).catch(showError)}><option value="">{others ? 'Pilih tabel' : 'Memuat…'}</option>{others?.map((t) => <option key={t}>{t}</option>)}</select>
                 {spec.tables.length > 1 && <>ditempel ke<select className="field w-36" aria-label="Ditempel ke" value={hang} onChange={(e) => setHang(Number(e.target.value))}>{names.map((n, i) => <option key={i} value={i}>{n}</option>)}</select></>}
                 <button className="tool px-1" aria-label="Batal menambah" onClick={() => setAdding(false)}><X size={14} /></button></span>
                 : <button className="tool" onClick={() => setAdding(true)}><Plus size={13} />Tabel lain…</button>}

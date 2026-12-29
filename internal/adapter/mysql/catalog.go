@@ -56,7 +56,7 @@ func (a *Adapter) Structure(ctx context.Context, db *sql.DB, ref domain.ObjectRe
 	quoted := strings.Contains(strings.ToLower(version), "mariadb")
 	rows, err := db.QueryContext(ctx, `SELECT COLUMN_NAME, ORDINAL_POSITION, COLUMN_TYPE, DATA_TYPE,
 		IFNULL(CHARACTER_MAXIMUM_LENGTH,0), IFNULL(NUMERIC_PRECISION,0), IFNULL(NUMERIC_SCALE,0), IS_NULLABLE = 'YES',
-		COLUMN_DEFAULT, EXTRA, IFNULL(COLUMN_COMMENT,'')
+		COLUMN_DEFAULT, EXTRA, IFNULL(COLUMN_COMMENT,''), IFNULL(COLLATION_NAME,'')
 		FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION`, ref.Database, ref.Name)
 	if err != nil {
 		return nil, err
@@ -67,7 +67,7 @@ func (a *Adapter) Structure(ctx context.Context, db *sql.DB, ref domain.ObjectRe
 		var def sql.NullString
 		var length uint64
 		var extra string
-		if err := rows.Scan(&c.Name, &c.Ordinal, &c.Type, &c.BaseType, &length, &c.Prec, &c.Scale, &c.Nullable, &def, &extra, &c.Comment); err != nil {
+		if err := rows.Scan(&c.Name, &c.Ordinal, &c.Type, &c.BaseType, &length, &c.Prec, &c.Scale, &c.Nullable, &def, &extra, &c.Comment, &c.Collation); err != nil {
 			return nil, err
 		}
 		c.BaseType, extra = strings.ToLower(c.BaseType), strings.ToLower(extra)
