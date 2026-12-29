@@ -3,7 +3,7 @@ import { copy } from '../../app/actions'
 import { Modal } from '../../components/Overlay'
 import { errorText } from '../../stores/app'
 import { openTool } from '../../stores/ui'
-import { summary } from './report'
+import { summary } from './outcome'
 
 export function Problems({ list, word }: { list: Problem[]; word: string }) {
   if (!list.length) return null

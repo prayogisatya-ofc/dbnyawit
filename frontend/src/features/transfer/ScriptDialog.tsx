@@ -6,7 +6,7 @@ import { connected, envLabel, errorText, set, useApp } from '../../stores/app'
 import { openTool, showError, toast } from '../../stores/ui'
 import { bytes } from '../results/cells'
 import { Problems } from './Report'
-import { progress, units } from './report'
+import { progress, units } from './outcome'
 
 const ENC = [['', 'Deteksi UTF-8 atau UTF-16'], ['windows-1252', 'Windows-1252'], ['iso-8859-1', 'ISO-8859-1']]
 

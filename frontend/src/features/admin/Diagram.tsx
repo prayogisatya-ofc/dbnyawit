@@ -4,7 +4,7 @@ import { openTable } from '../../app/actions'
 import { Modal } from '../../components/Overlay'
 import { errorText } from '../../stores/app'
 import { openTool, showError, toast } from '../../stores/ui'
-import { HEAD, layout, ROW, toSvg, W } from './diagram'
+import { HEAD, layout, ROW, toSvg, W } from './layout'
 
 const MAX = 80
 
