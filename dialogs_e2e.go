@@ -5,6 +5,8 @@ package main
 import (
 	"os"
 	"strings"
+
+	"dbnyawit/internal/update"
 )
 
 // Browser tests cannot operate native dialogs, so the e2e build reads the
@@ -16,3 +18,14 @@ func answer() (string, error) {
 
 func (h *host) OpenFile(_, _, _ string) (string, error)    { return answer() }
 func (h *host) SaveFile(_, _, _, _ string) (string, error) { return answer() }
+
+// The tests answer the update check, and read which page would have opened.
+func init() {
+	if u := os.Getenv("DBN_E2E_RELEASES"); u != "" {
+		update.Source = u
+	}
+}
+
+func (h *host) OpenURL(url string) {
+	_ = os.WriteFile(os.Getenv("DBN_E2E_DIALOG")+".url", []byte(url), 0o600)
+}

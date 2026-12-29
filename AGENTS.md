@@ -30,4 +30,4 @@ PRD.md decides scope. Library versions may differ from it (docs/decisions/0001).
 
 ## Texts
 
-Everything a user reads is informal Indonesian ("kamu"), see `docs/decisions/0007-indonesian-interface.md`. Never compare the text of a message in code; use codes and state names.
+Everything a user reads, including CHANGELOG.md since rc.5, is informal Indonesian ("kamu"), see `docs/decisions/0007-indonesian-interface.md`. Never compare the text of a message in code; use codes and state names.

@@ -1,5 +1,13 @@
 # Changelog
 
+Mulai 1.0.0-rc.5 catatan ini ditulis dalam bahasa Indonesia, karena tampil juga di aplikasi waktu ada versi baru.
+
+## 1.0.0-rc.5, 2026-12-29
+
+- Menu Tampilan punya `Cek pembaruan…`. DBNyawit menanyakan rilis terbaru ke GitHub cuma waktu kamu klik, lalu membuka unduhannya di browser.
+- Baris di tabel tanpa primary key sekarang bisa diubah dan dihapus. DBNyawit minta kamu memilih kolom acuan, dan pilihan itu tidak mengubah tabelnya.
+- Kalau sebuah dialog dibuka tepat setelah menutup tab SQL, ketikanmu tidak lagi nyasar ke editor di belakangnya.
+
 ## 1.0.0-rc.4, 2026-12-29
 
 - Rows of a table without a primary key or unique key can be changed. The first edit asks which columns tell the rows apart. The choice lasts until DBNyawit closes and does not touch the table. A key that fits several rows is refused when saving.

@@ -1,6 +1,6 @@
 # Panduan DBNyawit
 
-DBNyawit itu aplikasi desktop buat MySQL, MariaDB, dan SQL Server. Semua data aplikasi disimpan di komputer kamu. Tidak ada akun, telemetri, atau layanan pihak ketiga.
+DBNyawit itu aplikasi desktop buat MySQL, MariaDB, dan SQL Server. Semua data aplikasi disimpan di komputer kamu. Tidak ada akun dan telemetri. DBNyawit cuma menghubungi server database kamu, dan GitHub kalau kamu menekan `Cek pembaruan`.
 
 ## Pemasangan
 
@@ -16,6 +16,13 @@ DBNyawit itu aplikasi desktop buat MySQL, MariaDB, dan SQL Server. Semua data ap
 - Versi portable ada di file `.zip`. Versi ini juga butuh WebView2.
 - Installer belum ditandatangani secara digital, jadi Windows SmartScreen bisa memunculkan peringatan. Cocokkan filenya dengan `SHA256SUMS` sebelum dijalankan.
 - Data tersimpan di `%AppData%\DBNyawit`.
+
+### Memperbarui
+
+- Pilih `Tampilan`, lalu `Cek pembaruan…`. Kalau ada versi baru, kamu bisa langsung mengunduhnya lewat browser.
+- Di Ubuntu, tutup DBNyawit lalu jalankan `sudo apt install ./NAMA_FILE.deb` dari folder unduhan. Di Windows, tutup DBNyawit lalu jalankan installernya.
+- Koneksi, password, dan pengaturan tetap ada.
+- Versi kandidat (ada `rc` di nomornya) ditawari kandidat berikutnya juga. Versi final cuma ditawari versi final.
 
 ## Koneksi
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Mark, type SavedQuery } from '../../bindings/api'
-import { closeTab, connect, disconnect, explain, exportProfiles, format, importProfiles, keepQuery, newSql, openFile, openMark, openRecent, sameMark, run, runFile, save } from '../../app/actions'
+import { checkUpdate, closeTab, connect, disconnect, explain, exportProfiles, format, importProfiles, keepQuery, newSql, openFile, openMark, openRecent, sameMark, run, runFile, save } from '../../app/actions'
 import { keysOf, openPanel } from '../../app/shortcuts'
 import { Modal } from '../../components/Overlay'
 import { activeTab, connected, get, set, useApp } from '../../stores/app'
@@ -39,7 +39,7 @@ export function Palette() {
         { label: 'Lihat perkiraan plan', hint: keysOf('plan'), run: () => explain(sql.id) }, { label: 'Simpan', hint: keysOf('save'), run: () => void save(sql.id) }, { label: 'Simpan query…', run: () => keepQuery(sql.id) }] : []),
       { label: 'Tab SQL baru', hint: keysOf('new-tab'), run: () => void newSql() }, { label: 'Buka file SQL…', hint: keysOf('open'), run: () => openFile() }, { label: 'Jalankan file SQL…', run: () => runFile() },
       { label: 'Koneksi baru…', run: () => set({ editing: {} }) }, { label: 'Query tersimpan…', run: () => openTool({ kind: 'saved' }) }, { label: 'Riwayat query…', run: () => openPanel('history') }, { label: 'Pengaturan…', run: () => openPanel('settings') },
-      { label: 'Panduan', run: () => openTool({ kind: 'guide' }) }, { label: 'Pintasan keyboard', run: () => openPanel('shortcuts') }, { label: 'Export koneksi…', run: () => exportProfiles() }, { label: 'Import koneksi…', run: () => importProfiles() },
+      { label: 'Cek pembaruan…', run: () => checkUpdate() }, { label: 'Panduan', run: () => openTool({ kind: 'guide' }) }, { label: 'Pintasan keyboard', run: () => openPanel('shortcuts') }, { label: 'Export koneksi…', run: () => exportProfiles() }, { label: 'Import koneksi…', run: () => importProfiles() },
       ...(t ? [{ label: 'Tutup tab', hint: keysOf('close-tab'), run: () => void closeTab(t.id) }] : []),
       ...tabs.filter((x) => x.id !== t?.id).map((x) => ({ label: `Ke ${x.title}`, hint: 'Tab', run: () => set({ active: x.id }) })),
       ...profiles.flatMap((p) => (connected(get(), p.id) ? [{ label: `Sesi server ${p.name}…`, run: () => openTool({ kind: 'sessions', profileId: p.id }) }, { label: `Putuskan ${p.name}`, run: () => void disconnect(p.id).catch(showError) }] : [{ label: `Sambungkan ${p.name}`, run: () => void connect(p.id) }])),

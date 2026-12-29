@@ -596,3 +596,23 @@ export const cancelTable = guard(async (id: string) => {
 })
 
 export const cancelTransfer = guard((id: string) => api.cancelTransfer(id))
+
+// ---- updates ----
+
+/** Asks GitHub for a newer release. Runs only when the user asks. */
+export const checkUpdate = guard(async () => {
+  toast('info', 'Mengecek pembaruan…')
+  const u = await api.checkUpdate()
+  if (!u.newer) return toast('info', `DBNyawit ${u.current} sudah versi terbaru.`)
+  const a = await ask({
+    title: `DBNyawit ${u.latest} sudah tersedia`,
+    body: `Versi kamu sekarang ${u.current}. ` + (!u.file ? 'Unduh paket yang cocok dari halaman rilisnya, lalu pasang seperti biasa.'
+      : u.command ? `Unduh, tutup DBNyawit, lalu jalankan ini dari folder unduhanmu:\n${u.command}`
+        : 'Unduh, tutup DBNyawit, lalu jalankan installernya.') + ' Koneksi dan pengaturanmu tetap ada.',
+    detail: u.notes.trim() || undefined,
+    choices: [{ id: 'cancel', label: 'Nanti' }, { id: 'go', label: u.file ? 'Unduh' : 'Buka halaman rilis', kind: 'primary' }],
+  })
+  if (a.id !== 'go') return
+  await api.openDownload()
+  if (u.command) copy(u.command, 'Perintah pemasangan')
+})

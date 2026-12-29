@@ -102,6 +102,7 @@ export interface HistoryEntry {
   id: number; profileId: string; profileName: string; database: string; startedAt: string; durationMs: number; status: string; sql: string | null
 }
 export interface RecentFile { path: string; openedAt: string }
+export interface UpdateInfo { current: string; latest: string; newer: boolean; notes: string; file: string; command: string }
 export interface Boot {
   name: string; version: string; os: string; settings: Settings; profiles: Profile[]; states: ConnState[]; recent: RecentFile[]
   tabs: string[]; canSavePassword: boolean
@@ -150,6 +151,8 @@ export const api = {
   pickKeyFile: () => call<string>('PickKeyFile'),
   exportProfiles: () => call<string>('ExportProfiles'),
   importProfiles: () => call<number>('ImportProfiles'),
+  checkUpdate: () => call<UpdateInfo>('CheckUpdate'),
+  openDownload: () => call<void>('OpenDownload'),
   diagnostics: () => call<string>('Diagnostics'),
   serverSessions: (id: string) => call<InfoTable>('ServerSessions', id),
   explain: (id: string, db: string, sql: string, cursor: number) => call<InfoTable>('Explain', id, db, sql, cursor),

@@ -20,6 +20,12 @@ Without a credential store, passwords are asked for each session. There is no fa
 - Production profiles start read-only. Statements that write, and statements that cannot be classified, are refused in the backend before they are sent. Unlocking needs the name typed, lasts 15 minutes and does not survive a restart.
 - A job keeps the connection, database and session it was started with.
 
+## Updates
+
+- `Cek pembaruan…` asks `api.github.com` for the list of releases, and only when you choose it. Nothing about the computer, its version or its databases is sent. GitHub sees the IP address.
+- The application downloads and installs nothing itself. It opens a page or file under `github.com/prayogisatya-ofc/dbnyawit/releases` in the browser; no other address can be opened.
+- The packages are not signed. `SHA256SUMS` on the release page finds a damaged download, but does not protect against a changed release.
+
 ## Data
 
 - Every value the application adds to SQL is a parameter. Identifiers are quoted per engine.

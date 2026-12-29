@@ -18,7 +18,7 @@ import { Elapsed, SqlTabView } from '../features/sql-editor/SqlTabView'
 import { TableTabView } from '../features/table-viewer/TableTabView'
 import { activeTab, applyJob, envLabel, get, isBusy, isFinal, set, useApp, type Tab } from '../stores/app'
 import { openTool, showError } from '../stores/ui'
-import { cancelRun, changeSettings, checkExternalChange, closeTab, lockWrites, mayCheck, newSql, explain, exportProfiles, importProfiles, keepQuery, openFile, openRecent, persistTabs, renameTab, requestQuit, restoreTabs, run, runFile, save, unlockWrites } from './actions'
+import { cancelRun, changeSettings, checkExternalChange, checkUpdate, closeTab, lockWrites, mayCheck, newSql, explain, exportProfiles, importProfiles, keepQuery, openFile, openRecent, persistTabs, renameTab, requestQuit, restoreTabs, run, runFile, save, unlockWrites } from './actions'
 import { handleKey, keysOf, openPanel } from './shortcuts'
 
 let started = false
@@ -80,7 +80,8 @@ function MenuBar() {
       <button className="tool" aria-haspopup="menu" onClick={(e) => at(e, [
         { label: 'Semua perintah…', hint: keysOf('commands'), run: () => openTool({ kind: 'palette' }) }, null,
         { label: 'Kembalikan ukuran panel', run: () => void changeSettings({ explorerWidth: 270, editorRatio: 0.45 }) },
-        { label: 'Panduan', run: () => openTool({ kind: 'guide' }) }, { label: 'Pintasan keyboard', run: () => openPanel('shortcuts') }, { label: 'Pengaturan…', run: () => openPanel('settings') }])}>Tampilan</button>
+        { label: 'Panduan', run: () => openTool({ kind: 'guide' }) }, { label: 'Pintasan keyboard', run: () => openPanel('shortcuts') }, { label: 'Pengaturan…', run: () => openPanel('settings') }, null,
+        { label: 'Cek pembaruan…', hint: get().version, run: () => checkUpdate() }])}>Tampilan</button>
       <span className="w-px h-5 bg-line mx-1" />
       <button className="tool" title="Tab SQL baru (Ctrl+N)" onClick={() => void newSql()}><FilePlus2 size={15} />SQL baru</button>
       <button className="tool" title="Buka file SQL (Ctrl+O)" onClick={() => openFile()}><FolderOpen size={15} />Buka</button>

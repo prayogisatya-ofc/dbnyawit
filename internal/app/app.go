@@ -29,6 +29,7 @@ import (
 	"dbnyawit/internal/sshtunnel"
 	"dbnyawit/internal/tabledata"
 	"dbnyawit/internal/transfer"
+	"dbnyawit/internal/update"
 	"dbnyawit/internal/workspace"
 )
 
@@ -50,6 +51,7 @@ type Host interface {
 	Emit(event string, data any)
 	OpenFile(title, pattern, label string) (string, error)
 	SaveFile(title, name, pattern, label string) (string, error)
+	OpenURL(url string)
 	WindowSize() (w, h int, maximised bool)
 	Quit()
 }
@@ -68,6 +70,7 @@ type App struct {
 	mu       sync.Mutex
 	approved map[string]bool // paths chosen by the user
 	quitting bool
+	download string // address found by CheckUpdate
 }
 
 // DataDir is the per-user application directory. DBNYAWIT_DATA_DIR overrides
@@ -1093,6 +1096,30 @@ func (a *App) ImportProfiles() (int, error) {
 		}
 	}
 	return len(x.Profiles), nil
+}
+
+// ---- updates ----
+
+// CheckUpdate asks GitHub for a newer release. It runs only when the user asks.
+func (a *App) CheckUpdate() (update.Info, error) {
+	exe, _ := os.Executable()
+	i, err := update.Check(context.Background(), Version, update.System{OS: runtime.GOOS, Arch: runtime.GOARCH, Executable: exe})
+	a.mu.Lock()
+	a.download = i.URL
+	a.mu.Unlock()
+	return wrap(i, err)
+}
+
+// OpenDownload opens what CheckUpdate found in the browser of the system.
+func (a *App) OpenDownload() error {
+	a.mu.Lock()
+	u := a.download
+	a.mu.Unlock()
+	if u == "" {
+		return domain.NewError(domain.CodeValidation, "Cek pembaruan dulu")
+	}
+	a.host.OpenURL(u)
+	return nil
 }
 
 // Diagnostics describes the installation without names, hosts or SQL.
