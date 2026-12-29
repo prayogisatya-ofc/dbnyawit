@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The source code is released under the MIT licence.
+
 ## 1.0.0-rc.3, 2026-12-29
 
 - Fixed: on a scaled display, dragging the edge of the left panel stored a fraction of a pixel. From then on no setting was saved, and each attempt showed an error.

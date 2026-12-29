@@ -18,7 +18,7 @@ r="$work/deb"
 install -Dm755 build/bin/dbnyawit "$r/usr/bin/dbnyawit"
 for s in 16 24 32 48 64 128 256 512; do install -Dm644 build/linux/icons/$s.png "$r/usr/share/icons/hicolor/${s}x$s/apps/dbnyawit.png"; done
 install -Dm644 build/linux/dbnyawit.desktop "$r/usr/share/applications/dbnyawit.desktop"
-install -Dm644 "$out/THIRD_PARTY_LICENSES.txt" "$r/usr/share/doc/dbnyawit/copyright"
+mkdir -p "$r/usr/share/doc/dbnyawit"; { cat LICENSE; echo; cat "$out/THIRD_PARTY_LICENSES.txt"; } > "$r/usr/share/doc/dbnyawit/copyright"
 install -Dm644 docs/user-guide.md "$r/usr/share/doc/dbnyawit/user-guide.md"
 mkdir -p "$r/DEBIAN"
 cat > "$r/DEBIAN/control" <<C
@@ -37,14 +37,14 @@ Description: Client ringan untuk MySQL, MariaDB, dan SQL Server
 C
 dpkg-deb --root-owner-group --build "$r" "$out/dbnyawit_${label}_amd64.deb" >/dev/null
 t="$work/dbnyawit-$label"; mkdir "$t"
-cp build/bin/dbnyawit build/linux/dbnyawit.desktop build/appicon.png docs/user-guide.md "$out/THIRD_PARTY_LICENSES.txt" "$t"
+cp build/bin/dbnyawit build/linux/dbnyawit.desktop build/appicon.png LICENSE docs/user-guide.md "$out/THIRD_PARTY_LICENSES.txt" "$t"
 tar -C "$work" --owner=0 --group=0 -czf "$out/dbnyawit-$label-linux-x64.tar.gz" "dbnyawit-$label"
 
 if command -v wails >/dev/null && command -v makensis >/dev/null; then
   wails build -platform windows/amd64 -nsis -webview2 embed -skipbindings -s -m -trimpath -ldflags "-X dbnyawit/internal/app.Version=$label" >"$work/log" || { cat "$work/log"; exit 1; }
   rm -rf frontend/wailsjs
   mv build/bin/DBNyawit-amd64-installer.exe "$out/dbnyawit-$label-windows-x64-installer.exe"
-  z="$work/win"; mkdir "$z"; cp build/bin/dbnyawit.exe docs/user-guide.md "$out/THIRD_PARTY_LICENSES.txt" "$z"
+  z="$work/win"; mkdir "$z"; cp build/bin/dbnyawit.exe LICENSE docs/user-guide.md "$out/THIRD_PARTY_LICENSES.txt" "$z"
   python3 -c 'import shutil,sys; shutil.make_archive(sys.argv[1],"zip",sys.argv[2])' "$out/dbnyawit-$label-windows-x64-portable" "$z"
 else
   echo "wails or makensis is missing: Windows files were not built" >&2

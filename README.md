@@ -2,6 +2,12 @@
 
 # DBNyawit
 
+Aplikasi desktop ringan buat MySQL, MariaDB, dan SQL Server, di Linux dan Windows. Tanpa akun, tanpa telemetri, dan tampilannya bahasa Indonesia santai. Unduh di halaman **Releases** repository ini, lalu baca [panduan pakainya](docs/user-guide.md).
+
+![Editor SQL DBNyawit dengan hasil query](docs/images/dbnyawit.png)
+
+---
+
 A lightweight, local-first desktop client for MySQL, MariaDB and SQL Server, for Windows and Linux. Go, Wails v2, React and TypeScript. No account, no telemetry, no network traffic except to the servers you connect to.
 
 Status: 1.0.0-rc.3. It works and is tested on Linux. **The Windows build has not been run on real Windows yet**; see [known limitations](docs/known-limitations.md).
@@ -49,4 +55,10 @@ More in [docs/testing.md](docs/testing.md).
 - [Architecture](docs/architecture.md) and [decisions](docs/decisions/)
 - [Changelog](CHANGELOG.md)
 
-No licence has been chosen for the source code yet. Licences of the shipped components are in `THIRD_PARTY_LICENSES.txt`, which `scripts/package.sh` generates.
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+
+## Licence
+
+[MIT](LICENSE). The shipped components have their own licences, listed in `THIRD_PARTY_LICENSES.txt`, which `scripts/package.sh` generates. The font in `design/logo/work/fonts` is under the SIL Open Font License 1.1. "MySQL", "MariaDB" and "SQL Server" are trademarks of their owners; this project is not affiliated with them.
