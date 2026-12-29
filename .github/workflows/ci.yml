@@ -23,6 +23,7 @@ jobs:
       - run: scripts/with-keyring.sh go test -race ./internal/...
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest -tags "webkit2_41 production desktop" ./...
       - run: scripts/fixtures.sh up && scripts/fixtures.sh wait
+      - run: scripts/fixtures.sh seed
       - run: DBN_INTEGRATION=1 go test -race -timeout 20m ./tests/integration
       - run: cd tests/e2e && npm install && npx playwright install --with-deps chromium
       - run: scripts/with-keyring.sh scripts/e2e.sh

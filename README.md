@@ -36,6 +36,7 @@ scripts/package.sh 1.0.0-rc.3
 
 ```sh
 scripts/fixtures.sh up                              # disposable servers in Docker
+scripts/fixtures.sh wait && scripts/fixtures.sh seed
 go test -race ./internal/...
 DBN_INTEGRATION=1 go test -race ./tests/integration
 (cd frontend && npm run typecheck && npm run lint && npm test)

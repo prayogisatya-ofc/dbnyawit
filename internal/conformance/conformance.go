@@ -483,16 +483,17 @@ func (e *env) abandon(ctx context.Context) (string, error) {
 		return "", err
 	}
 	defer drop()
-	if _, err := e.db.ExecContext(ctx, "INSERT INTO "+e.q("dbn_poc_big")+" VALUES "+strings.TrimSuffix(strings.Repeat("('"+strings.Repeat("x", 500)+"'),", 900), ",")); err != nil {
+	if _, err := e.db.ExecContext(ctx, "INSERT INTO "+e.q("dbn_poc_big")+" VALUES "+strings.TrimSuffix(strings.Repeat("('"+strings.Repeat("x", 500)+"'),", 250), ",")); err != nil {
 		return "", err
 	}
-	// 729 million rows: reading them all would never finish.
+	// 15 million rows of 1.5 kB: reading them all would take minutes.
 	big := "SELECT a.pad, b.pad, c.pad FROM dbn_poc_big a CROSS JOIN dbn_poc_big b CROSS JOIN dbn_poc_big c"
 	for range 5 {
 		qctx, stop := context.WithCancel(ctx)
 		s := &Capture{Max: 10}
-		t := time.Now()
+		var t time.Time // from here on: MySQL 8 may need seconds of disk work before the first row
 		err = e.a.Run(qctx, c, adapter.RunRequest{SQL: big, Abandon: true, CellLimit: 100, OnAbandon: func() {
+			t = time.Now()
 			if e.a.Interrupt(ctx, e.db, id) == adapter.ErrUseContext {
 				stop()
 			}

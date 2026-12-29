@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# up [service...] | wait | down | status
+# up [service...] | wait | seed | down | status
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"; f="$root/tests/docker-compose.yml"
 case "${1:-up}" in
@@ -13,6 +13,11 @@ case "${1:-up}" in
           sleep 1
         done; exit 1' || { echo "not ready: $c" >&2; exit 1; }
     done; echo "all servers answer";;
+  seed) # a small shop, a table of a million rows and 1,000 empty tables
+    cd "$root"; go build -o build/bin/dbn-seed ./cmd/dbn-seed; export DBN_PASSWORD="${DBN_TEST_PASSWORD:-Nyawit_Test1}"
+    build/bin/dbn-seed -engine mysql -port 13384 -rows 1000000 -tables 1000 & a=$!
+    build/bin/dbn-seed -engine sqlserver -port 14322 -rows 1000000 -tables 1000 & b=$!
+    wait $a; wait $b;;
   down) docker compose -p dbnyawit-test -f "$f" down -v;;
   status) docker compose -p dbnyawit-test -f "$f" ps -a;;
 esac

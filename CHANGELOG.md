@@ -3,6 +3,8 @@
 ## Unreleased
 
 - The source code is released under the MIT licence.
+- Fixed: a dialog opened right after closing a SQL tab could lose the keyboard to the editor behind it, so that typing changed the SQL text.
+- The frontend builds on Windows: two modules differed from others only in the case of their names.
 
 ## 1.0.0-rc.3, 2026-12-29
 

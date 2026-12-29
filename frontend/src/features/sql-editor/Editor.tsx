@@ -76,6 +76,11 @@ export function Editor({ id, initial, engine, active }: { id: string; initial: s
 
   useEffect(() => { view.current?.dispatch({ effects: lang.current.reconfigure(dialect(id, engine)) }) }, [id, engine])
   useEffect(() => { view.current?.dispatch({ effects: tabs.current.reconfigure([EditorState.tabSize.of(tabSize), indentUnit.of(' '.repeat(tabSize))]) }) }, [tabSize])
-  useEffect(() => { if (active) { view.current?.requestMeasure(); view.current?.focus() } }, [active])
+  useEffect(() => {
+    if (!active) return
+    view.current?.requestMeasure()
+    // A tab can become active because another one finished closing; an open dialog keeps the keyboard.
+    if (!document.querySelector('[aria-modal=true]')) view.current?.focus()
+  }, [active])
   return <div ref={host} className="h-full overflow-hidden select-text" />
 }
