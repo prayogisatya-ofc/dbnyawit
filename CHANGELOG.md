@@ -2,7 +2,13 @@
 
 Mulai 1.0.0-rc.5 catatan ini ditulis dalam bahasa Indonesia, karena tampil juga di aplikasi waktu ada versi baru.
 
-## 1.0.0-rc.6, 2026-12-29
+## 1.0.0, 2026-12-29
+
+Rilis resmi pertama. DBNyawit adalah aplikasi desktop ringan buat MySQL, MariaDB, dan SQL Server: menulis SQL, mengubah isi dan struktur tabel, serta import dan export. Gratis, open source, tanpa akun, dan tanpa telemetri.
+
+**Buat pengguna Windows:** aplikasinya sudah dibangun dan sebagian sudah diuji, tapi belum pernah dijalankan di Windows 10 atau 11 asli. Kalau ada yang aneh, laporkan lewat Issues.
+
+Yang baru sejak 1.0.0-rc.5:
 
 - **Urungkan simpanan.** Salah simpan di tabel? Klik `Urungkan`, isi lamanya kembali. SQL-nya ditampilkan dulu, dan kalau barisnya sudah diubah orang lain, tidak ada yang disentuh. Berlaku buat perubahan lewat tabel, sampai DBNyawit ditutup.
 - **Kebun koneksi.** Halaman awal menyapa kamu dan menampilkan satu pohon sawit per koneksi, yang berbuah kalau tersambung. Di bawahnya ada jumlah query 7 hari terakhir, tabel langganan, dan query tersimpan.

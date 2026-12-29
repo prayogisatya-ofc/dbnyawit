@@ -90,3 +90,17 @@ func TestCheckWithoutAnAnswer(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// People who tried a candidate must hear about the final version.
+func TestCandidateIsOfferedTheFinalVersion(t *testing.T) {
+	serve(t, 200, `[{"tag_name":"v1.0.0-rc.5","prerelease":true},{"tag_name":"v1.0.0","assets":[{"name":"dbnyawit_1.0.0_amd64.deb"}]},{"tag_name":"v1.1.0-rc.1","prerelease":true}]`)
+	sys := System{"linux", "amd64", "/usr/bin/dbnyawit"}
+	if i, err := Check(context.Background(), "1.0.0", sys); err != nil || i.Newer {
+		t.Errorf("the final version was offered a candidate: %+v %v", i, err)
+	}
+	serve(t, 200, `[{"tag_name":"v1.0.0-rc.5","prerelease":true},{"tag_name":"v1.0.0","assets":[{"name":"dbnyawit_1.0.0_amd64.deb"}]}]`)
+	i, err := Check(context.Background(), "1.0.0-rc.5", sys)
+	if err != nil || !i.Newer || i.Latest != "1.0.0" || i.URL != page+"/download/v1.0.0/dbnyawit_1.0.0_amd64.deb" {
+		t.Errorf("%+v %v", i, err)
+	}
+}

@@ -1,4 +1,4 @@
-# Known limitations of 1.0.0-rc.6
+# Known limitations of 1.0.0
 
 ## Not verified
 

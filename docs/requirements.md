@@ -1,6 +1,6 @@
 # Requirement checklist
 
-Every requirement of the PRD with its state in 1.0.0-rc.6. All tests ran on Linux. 84 are tested, 3 are partial and 4 are not built, 3 of those because the PRD places them after 1.0.
+Every requirement of the PRD with its state in 1.0.0. All tests ran on Linux. 84 are tested, 3 are partial and 4 are not built, 3 of those because the PRD places them after 1.0.
 
 | ID | State | Evidence and limits |
 | --- | --- | --- |
@@ -137,6 +137,8 @@ Not in the PRD.
 | AC-23 | **Open** | Measured and documented. Memory and 1 MiB typing miss the target; no DBeaver comparison |
 
 ## Release checklist (PRD 14.1)
+
+The owner decided on 2026-12-29 to release 1.0.0 with the run on real Windows, the memory target and the DBeaver comparison still open.
 
 - [x] P0 and P1 scope reviewed. Exceptions: CON-10, EXP-06 and SQL-15 in part, and WSP-08. **The product owner has not approved them yet.**
 - [x] Compatibility matrix published
