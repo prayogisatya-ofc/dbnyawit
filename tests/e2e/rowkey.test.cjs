@@ -85,9 +85,9 @@ for (const engine of ['mysql', 'sqlserver']) {
     await cell(h, 'Dodos').waitFor({ state: 'detached' })
 
     // While a save waits for someone else's lock, nothing else can be marked and then lost.
-    const sql = async (q) => { await type(h, q); await page.keyboard.press('Control+Shift+Enter'); await page.getByText('Selesai', { exact: false }).first().waitFor() }
+    const sql = async (q, mark) => { await type(h, `${q};\nSELECT '${mark}' AS r`); await page.keyboard.press('Control+Shift+Enter'); await cell(h, mark).waitFor(); await page.getByRole('button', { name: 'Stop', exact: true, disabled: true }).waitFor() }
     await page.getByRole('button', { name: 'SQL baru', exact: true }).click()
-    await sql(`${engine === 'mysql' ? 'START TRANSACTION' : 'BEGIN TRANSACTION'};\nUPDATE stock SET qty = qty WHERE item = 'Egrek baja'`)
+    await sql(`${engine === 'mysql' ? 'START TRANSACTION' : 'BEGIN TRANSACTION'};\nUPDATE stock SET qty = qty WHERE item = 'Egrek baja'`, 'locked')
     await page.getByRole('tab', { name: /^stock/ }).click()
     await cell(h, '5').dblclick()
     await page.getByLabel('Ubah qty').fill('6')
@@ -98,7 +98,7 @@ for (const engine of ['mysql', 'sqlserver']) {
     await page.getByText('Perubahan sebelumnya masih disimpan. Tunggu sebentar.').waitFor()
     assert.equal(await page.locator('[data-state=deleted]').count(), 0)
     await page.getByRole('tab', { name: /^Query/ }).click()
-    await sql('COMMIT')
+    await sql('COMMIT', 'released')
     await page.keyboard.press('Control+w')
     await page.getByRole('dialog').getByRole('button', { name: 'Jangan simpan' }).click()
     await reloaded()
