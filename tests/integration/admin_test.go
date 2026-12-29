@@ -146,7 +146,7 @@ func TestSSHTunnel(t *testing.T) {
 			}
 			bad := p
 			bad.Port = 1
-			if c, e := code(bad, l); c != domain.CodeNetwork || !strings.Contains(e.Message, "SSH server cannot reach") {
+			if c, e := code(bad, l); c != domain.CodeNetwork || !strings.Contains(e.Message, "Server SSH tidak bisa menghubungi") {
 				t.Errorf("unreachable database: %+v", e)
 			}
 			bad = p

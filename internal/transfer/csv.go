@@ -24,7 +24,7 @@ func newCSV(w io.Writer, cols []domain.ResultColumn, o Options, st *Status) (*cs
 		o.Delimiter = ","
 	}
 	if !strings.Contains(",;\t|", o.Delimiter) || len(o.Delimiter) != 1 {
-		return nil, domain.NewError(domain.CodeValidation, "Unsupported delimiter")
+		return nil, domain.NewError(domain.CodeValidation, "Pemisah ini tidak didukung")
 	}
 	c := &csvWriter{w: bufio.NewWriterSize(w, 256<<10), o: o, st: st}
 	for _, x := range cols {

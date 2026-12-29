@@ -54,7 +54,7 @@ func (h *Hosts) callback(addr string) ssh.HostKeyCallback {
 		defer h.mu.Unlock()
 		unknown := func() error {
 			h.pending[addr] = key
-			e := domain.NewError(domain.CodeHostKey, "The SSH server %s is not known yet", addr)
+			e := domain.NewError(domain.CodeHostKey, "Server SSH %s belum dikenal", addr)
 			e.Hint = key.Type() + " " + ssh.FingerprintSHA256(key)
 			return e
 		}
@@ -63,7 +63,7 @@ func (h *Hosts) callback(addr string) ssh.HostKeyCallback {
 		}
 		check, err := knownhosts.New(h.path)
 		if err != nil {
-			return domain.WrapError(domain.CodeInternal, err, "The list of known SSH servers cannot be read")
+			return domain.WrapError(domain.CodeInternal, err, "Daftar server SSH yang dikenal tidak bisa dibaca")
 		}
 		err = check(name, remote, key)
 		var ke *knownhosts.KeyError
@@ -73,8 +73,8 @@ func (h *Hosts) callback(addr string) ssh.HostKeyCallback {
 		case errors.As(err, &ke) && len(ke.Want) == 0:
 			return unknown()
 		}
-		e := domain.NewError(domain.CodeHostChanged, "The identity of the SSH server %s has changed. The connection was refused.", addr)
-		e.Hint = fmt.Sprintf("Someone may be intercepting the connection, or the server was reinstalled. It now presents %s %s. Ask its administrator. If the change is expected, remove the stored key in the connection's SSH tab.", key.Type(), ssh.FingerprintSHA256(key))
+		e := domain.NewError(domain.CodeHostChanged, "Identitas server SSH %s berubah. Koneksi ditolak.", addr)
+		e.Hint = fmt.Sprintf("Bisa jadi ada yang menyadap koneksinya, atau servernya diinstal ulang. Sekarang kuncinya %s %s. Tanya adminnya dulu. Kalau memang berubah, hapus kunci tersimpan di tab SSH koneksi ini.", key.Type(), ssh.FingerprintSHA256(key))
 		return e
 	}
 }
@@ -112,7 +112,7 @@ func (h *Hosts) Trust(host string, port int, fingerprint string) error {
 	defer h.mu.Unlock()
 	key := h.pending[addr]
 	if key == nil || subtle.ConstantTimeCompare([]byte(ssh.FingerprintSHA256(key)), []byte(fingerprint)) != 1 {
-		return domain.NewError(domain.CodeValidation, "Connect again and review the fingerprint first")
+		return domain.NewError(domain.CodeValidation, "Sambungkan lagi dan cek dulu fingerprintnya")
 	}
 	f, err := os.OpenFile(h.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -180,18 +180,18 @@ func (t *Tunnel) auth() ([]ssh.AuthMethod, error) {
 	}
 	b, err := os.ReadFile(t.p.SSHKeyFile)
 	if err != nil {
-		return nil, domain.WrapError(domain.CodeValidation, err, "The SSH key file cannot be read")
+		return nil, domain.WrapError(domain.CodeValidation, err, "File kunci SSH tidak bisa dibaca")
 	}
 	k, err := ssh.ParsePrivateKey(b)
 	var need *ssh.PassphraseMissingError
 	if errors.As(err, &need) {
 		if t.secret == "" {
-			return nil, domain.NewError(domain.CodeSSHPassword, "Enter the passphrase of the SSH key")
+			return nil, domain.NewError(domain.CodeSSHPassword, "Masukkan passphrase kunci SSH")
 		}
 		k, err = ssh.ParsePrivateKeyWithPassphrase(b, []byte(t.secret))
 	}
 	if err != nil {
-		e := domain.WrapError(domain.CodeAuth, err, "The SSH key cannot be used. Check the passphrase and the file format.")
+		e := domain.WrapError(domain.CodeAuth, err, "Kunci SSH tidak bisa dipakai. Cek passphrase dan format filenya.")
 		return nil, e
 	}
 	return []ssh.AuthMethod{ssh.PublicKeys(k)}, nil
@@ -209,7 +209,7 @@ func (t *Tunnel) connect(ctx context.Context) (*ssh.Client, error) {
 	raw := net.JoinHostPort(t.p.SSHHost, strconv.Itoa(t.p.SSHPort))
 	conn, err := (&net.Dialer{KeepAlive: 30 * time.Second}).DialContext(ctx, "tcp", raw)
 	if err != nil {
-		return nil, domain.WrapError(domain.CodeNetwork, err, "Cannot reach the SSH server %s", addr)
+		return nil, domain.WrapError(domain.CodeNetwork, err, "Server SSH %s tidak bisa dihubungi", addr)
 	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() }) // bounds the handshake
 	defer stop()
@@ -222,11 +222,11 @@ func (t *Tunnel) connect(ctx context.Context) (*ssh.Client, error) {
 		case errors.As(err, &de):
 			return nil, de
 		case ctx.Err() != nil:
-			return nil, domain.WrapError(domain.CodeTimeout, err, "The SSH server %s did not respond within %d seconds", addr, t.p.ConnectTimeout)
+			return nil, domain.WrapError(domain.CodeTimeout, err, "Server SSH %s tidak menjawab dalam %d detik", addr, t.p.ConnectTimeout)
 		case strings.Contains(err.Error(), "unable to authenticate"):
-			return nil, domain.WrapError(domain.CodeAuth, err, "The SSH server %s rejected the login of %s", addr, t.p.SSHUser)
+			return nil, domain.WrapError(domain.CodeAuth, err, "Server SSH %s menolak login %s", addr, t.p.SSHUser)
 		}
-		return nil, domain.WrapError(domain.CodeNetwork, err, "The SSH connection to %s failed", addr)
+		return nil, domain.WrapError(domain.CodeNetwork, err, "Koneksi SSH ke %s gagal", addr)
 	}
 	client := ssh.NewClient(c, chans, reqs)
 	go keepAlive(client)
@@ -262,7 +262,7 @@ func (t *Tunnel) Dial(ctx context.Context, network, addr string) (net.Conn, erro
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed {
-		return nil, domain.NewError(domain.CodeNetwork, "The SSH tunnel is closed")
+		return nil, domain.NewError(domain.CodeNetwork, "SSH tunnel sudah tertutup")
 	}
 	if t.client != nil {
 		conn, err := t.client.DialContext(ctx, network, addr)
@@ -271,7 +271,7 @@ func (t *Tunnel) Dial(ctx context.Context, network, addr string) (net.Conn, erro
 			return conn, nil
 		}
 		if errors.As(err, &refused) {
-			return nil, domain.WrapError(domain.CodeNetwork, err, "The SSH server cannot reach %s: %s", addr, refused.Message)
+			return nil, domain.WrapError(domain.CodeNetwork, err, "Server SSH tidak bisa menghubungi %s: %s", addr, refused.Message)
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

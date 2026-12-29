@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"dbnyawit/internal/domain"
@@ -107,7 +108,7 @@ func TestRowEdits(t *testing.T) {
 			ir.Name = "edit_isam"
 			one := rowedit.Change{Kind: rowedit.Insert, Set: []rowedit.Value{{Column: "a", Text: s("1")}}}
 			_, err := apply(ir, one, one)
-			if e := domain.AsError(err); err == nil || r.val("t", "SELECT COUNT(*) FROM edit_isam") != "1" || e.Hint == "" || e.Hint[:6] != "MyISAM" {
+			if e := domain.AsError(err); err == nil || r.val("t", "SELECT COUNT(*) FROM edit_isam") != "1" || e.Hint == "" || !strings.Contains(e.Hint, "MyISAM") {
 				t.Errorf("a partial result must be reported: %v", err)
 			}
 		}

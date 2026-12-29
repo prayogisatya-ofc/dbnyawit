@@ -65,7 +65,7 @@ func (s *Store) migrate() error {
 		return err
 	}
 	if v > len(migrations) {
-		return errors.New("the workspace was created by a newer version of DBNyawit")
+		return errors.New("data aplikasi ini dibuat DBNyawit versi lebih baru")
 	}
 	for i := v; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
@@ -127,7 +127,7 @@ func (s *Store) Profile(id string) (domain.Profile, error) {
 			return p, nil
 		}
 	}
-	return domain.Profile{}, domain.NewError(domain.CodeConflict, "This connection profile no longer exists")
+	return domain.Profile{}, domain.NewError(domain.CodeConflict, "Profil koneksi ini sudah tidak ada")
 }
 
 // SaveProfile inserts or updates. domain.Profile has no secret field, so none
@@ -406,9 +406,9 @@ func (s *Store) SaveQuery(q SavedQuery) (SavedQuery, error) {
 	q.Title = strings.TrimSpace(q.Title)
 	switch {
 	case q.Title == "":
-		return q, domain.NewError(domain.CodeValidation, "Enter a title")
+		return q, domain.NewError(domain.CodeValidation, "Isi judulnya dulu")
 	case len(q.SQL) > 1<<20:
-		return q, domain.NewError(domain.CodeValidation, "Saved queries are limited to 1 MiB. Save it as a file instead.")
+		return q, domain.NewError(domain.CodeValidation, "Query tersimpan maksimal 1 MiB. Simpan sebagai file saja.")
 	}
 	q.ID, q.Updated = NewID(), domain.NowUTC()
 	tx, err := s.db.Begin()

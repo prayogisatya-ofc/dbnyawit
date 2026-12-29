@@ -110,7 +110,7 @@ func (b *builder) where(st *domain.Structure, key []string, orig map[string]*str
 	for _, k := range key {
 		isKey[k] = true
 		if v, ok := orig[k]; !ok || v == nil {
-			return "", "", domain.NewError(domain.CodeValidation, "The complete key of the row is not known; refresh and try again")
+			return "", "", domain.NewError(domain.CodeValidation, "Key lengkap baris ini tidak diketahui. Refresh, lalu coba lagi")
 		}
 	}
 	for _, c := range st.Columns {
@@ -165,21 +165,21 @@ func build(a adapter.Adapter, st *domain.Structure, ch Change) (statement, error
 	for _, v := range ch.Set {
 		c, ok := st.Column(v.Column)
 		if !ok {
-			return bad("Column %q does not exist any more; refresh the table", v.Column)
+			return bad("Kolom %q sudah tidak ada. Refresh dulu tabelnya", v.Column)
 		}
 		if why := c.Lock(); why != "" {
-			return bad("Column %s %s", c.Name, why)
+			return bad("Kolom %s %s", c.Name, why)
 		}
 		if v.Text == nil && !c.Nullable {
-			return bad("Column %s does not allow NULL", c.Name)
+			return bad("Kolom %s tidak boleh NULL", c.Name)
 		}
 		if _, twice := set[v.Column]; twice {
-			return bad("Column %s is set twice", c.Name)
+			return bad("Kolom %s diisi dua kali", c.Name)
 		}
 		set[v.Column] = v.Text
 	}
 	if ch.Kind != Insert && len(key) == 0 {
-		return out, domain.NewError(domain.CodeUnsupported, "%s has no primary key or unique key over required columns, so single rows cannot be changed safely", st.Ref)
+		return out, domain.NewError(domain.CodeUnsupported, "%s tidak punya primary key atau unique key di kolom wajib, jadi tiap baris tidak bisa diubah dengan aman", st.Ref)
 	}
 	var names, exprs, shown, pairs, pairsShown []string
 	add := func() error {
@@ -222,7 +222,7 @@ func build(a adapter.Adapter, st *domain.Structure, ch Change) (statement, error
 		also := func(string) bool { return true }
 		if ch.Kind == Update {
 			if len(set) == 0 {
-				return bad("Nothing to change")
+				return bad("Tidak ada yang diubah")
 			}
 			also = func(n string) bool { _, ok := set[n]; return ok }
 		}
@@ -253,7 +253,7 @@ func build(a adapter.Adapter, st *domain.Structure, ch Change) (statement, error
 		}
 		out.args = b.args
 	default:
-		return bad("Unknown change %q", ch.Kind)
+		return bad("Perubahan %q tidak dikenal", ch.Kind)
 	}
 	return out, nil
 }
@@ -261,14 +261,14 @@ func build(a adapter.Adapter, st *domain.Structure, ch Change) (statement, error
 func plan(c *connection.Conn, st *domain.Structure, r Request) ([]statement, error) {
 	switch {
 	case st.Ref.Kind != domain.ObjTable:
-		return nil, domain.NewError(domain.CodeUnsupported, "Only tables can be edited")
+		return nil, domain.NewError(domain.CodeUnsupported, "Cuma tabel yang bisa diubah")
 	case len(r.Changes) == 0:
-		return nil, domain.NewError(domain.CodeValidation, "There are no changes")
+		return nil, domain.NewError(domain.CodeValidation, "Tidak ada perubahan")
 	case len(r.Changes) > MaxChanges:
-		return nil, domain.NewError(domain.CodeValidation, "At most %d changes can be applied at once", MaxChanges)
+		return nil, domain.NewError(domain.CodeValidation, "Maksimal %d perubahan sekali simpan", MaxChanges)
 	}
 	if c.ReadOnly() {
-		return nil, domain.NewError(domain.CodeReadOnly, "%s is read-only. Unlock writes to apply changes.", c.Profile.Name)
+		return nil, domain.NewError(domain.CodeReadOnly, "%s hanya baca. Buka kuncinya buat menyimpan perubahan.", c.Profile.Name)
 	}
 	out := make([]statement, len(r.Changes))
 	for i, ch := range r.Changes {
@@ -309,7 +309,7 @@ func Review(ctx context.Context, c *connection.Conn, st *domain.Structure, r Req
 		p.SQL = append(p.SQL, s.show)
 	}
 	if ok, engine := Transactional(ctx, c, st.Ref); !ok {
-		p.Warnings = append(p.Warnings, fmt.Sprintf("The storage engine %s cannot roll back. If one change fails, the changes before it stay.", engine))
+		p.Warnings = append(p.Warnings, fmt.Sprintf("Storage engine %s tidak bisa rollback. Kalau satu perubahan gagal, yang sebelumnya tetap tersimpan.", engine))
 	}
 	return p, nil
 }
@@ -322,7 +322,7 @@ func Apply(ctx context.Context, c *connection.Conn, st *domain.Structure, r Requ
 		return 0, err
 	}
 	if tok != token(c, r) {
-		return 0, domain.NewError(domain.CodeConfirm, "The changes differ from the reviewed ones; review them again")
+		return 0, domain.NewError(domain.CodeConfirm, "Perubahannya beda dari yang tadi dicek. Cek lagi dulu")
 	}
 	atomic, engine := Transactional(ctx, c, st.Ref)
 	limit := time.Duration(c.Profile.QueryTimeout) * time.Second
@@ -350,14 +350,14 @@ func Apply(ctx context.Context, c *connection.Conn, st *domain.Structure, r Requ
 	fail := func(i int, e *domain.Error) (int, error) {
 		rolled := tx.Rollback()
 		x := *e
-		x.Message = fmt.Sprintf("Change %d of %d: %s", i+1, len(ss), e.Message)
+		x.Message = fmt.Sprintf("Perubahan %d dari %d: %s", i+1, len(ss), e.Message)
 		switch {
 		case !atomic && i > 0:
-			x.Hint = fmt.Sprintf("%s tables cannot roll back: the first %d changes are saved. Refresh before going on.", engine, i)
+			x.Hint = fmt.Sprintf("Tabel %s tidak bisa rollback: %d perubahan pertama sudah tersimpan. Refresh dulu sebelum lanjut.", engine, i)
 		case rolled != nil && x.Code == domain.CodeNetwork:
-			x.Hint = "The connection was lost before the commit, so the server discards the changes. Refresh to check."
+			x.Hint = "Koneksi terputus sebelum commit, jadi server membuang perubahannya. Refresh buat memastikan."
 		default:
-			x.Hint = strings.TrimSpace("No change was saved. " + x.Hint)
+			x.Hint = strings.TrimSpace("Tidak ada perubahan yang disimpan. " + x.Hint)
 		}
 		return 0, &x
 	}
@@ -368,9 +368,9 @@ func Apply(ctx context.Context, c *connection.Conn, st *domain.Structure, r Requ
 				return fail(i, c.Adapter.MapError(err))
 			}
 			if n != 1 {
-				msg := "The row was changed or deleted by someone else since it was loaded"
+				msg := "Baris ini sudah diubah atau dihapus orang lain sejak dimuat"
 				if n > 1 {
-					msg = fmt.Sprintf("The key matches %d rows", n)
+					msg = fmt.Sprintf("Key ini cocok dengan %d baris", n)
 				}
 				return fail(i, domain.NewError(domain.CodeConflict, "%s", msg))
 			}
@@ -384,7 +384,7 @@ func Apply(ctx context.Context, c *connection.Conn, st *domain.Structure, r Requ
 		if e.Code == domain.CodeSQL {
 			return 0, e
 		}
-		return 0, &domain.Error{Code: domain.CodeUnknown, Message: "The connection was lost during the commit. The changes may or may not be saved.", Hint: "Refresh the table to see its current state before trying again."}
+		return 0, &domain.Error{Code: domain.CodeUnknown, Message: "Koneksi terputus waktu commit. Perubahannya bisa jadi tersimpan, bisa jadi tidak.", Hint: "Refresh tabelnya buat lihat kondisi terbaru sebelum coba lagi."}
 	}
 	return len(ss), nil
 }

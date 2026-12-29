@@ -1,4 +1,4 @@
-# Known limitations of 1.0.0-rc.1
+# Known limitations of 1.0.0-rc.2
 
 ## Not verified
 
@@ -15,7 +15,7 @@
 
 ## Not built
 
-- Interface translation (WSP-08). The interface is English; the user guide is Indonesian.
+- Switching the interface language (WSP-08). The interface and the user guide are Indonesian only. Messages that come from a database server keep the language of that server.
 - Windows, Entra ID and Kerberos login for SQL Server (part of CON-10). Only SQL Server authentication works.
 - Sequences in the explorer (part of EXP-06).
 - Actual execution plans (part of SQL-15). Only estimated plans, which do not run the query.

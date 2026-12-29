@@ -15,5 +15,5 @@ func For(e domain.Engine) (adapter.Adapter, error) {
 	case domain.SQLServer:
 		return mssql.New(), nil
 	}
-	return nil, domain.NewError(domain.CodeValidation, "Unknown database engine %q", e)
+	return nil, domain.NewError(domain.CodeValidation, "Jenis database %q tidak dikenal", e)
 }

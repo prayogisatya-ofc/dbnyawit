@@ -61,14 +61,14 @@ type gen struct {
 
 func (g gen) q(name string) (string, error) {
 	if strings.TrimSpace(name) == "" {
-		return "", bad("Enter a name")
+		return "", bad("Isi namanya dulu")
 	}
 	return g.c.Adapter.QuoteIdentifier(name)
 }
 
 func (g gen) list(names []string) (string, error) {
 	if len(names) == 0 {
-		return "", bad("Choose at least one column")
+		return "", bad("Pilih minimal satu kolom")
 	}
 	out := make([]string, len(names))
 	for i, n := range names {
@@ -90,7 +90,7 @@ func (g gen) column(c Column, collation string) (string, error) {
 	}
 	typ := strings.TrimSpace(c.Type)
 	if !typeShape.MatchString(typ) {
-		return "", bad("%s: %q is not a column type", c.Name, c.Type)
+		return "", bad("%s: %q bukan tipe kolom", c.Name, c.Type)
 	}
 	s := n + " " + typ
 	if collation != "" {
@@ -106,7 +106,7 @@ func (g gen) column(c Column, collation string) (string, error) {
 	}
 	if d := strings.TrimSpace(c.Default); d != "" {
 		if c.Auto {
-			return "", bad("%s: an automatic number cannot have a default", c.Name)
+			return "", bad("%s: nomor otomatis tidak boleh punya default", c.Name)
 		}
 		s += " DEFAULT " + d
 	}
@@ -159,7 +159,7 @@ func (g gen) container(op Op) ([]string, error) {
 		return []string{"DROP DATABASE " + n}, nil
 	}
 	if !g.ms {
-		return nil, domain.NewError(domain.CodeUnsupported, "MySQL and MariaDB have no schemas inside a database")
+		return nil, domain.NewError(domain.CodeUnsupported, "MySQL dan MariaDB tidak punya schema di dalam database")
 	}
 	db, err := g.q(g.ref.Database)
 	if err != nil {
@@ -180,7 +180,7 @@ func (g gen) common(op Op) ([]string, bool, error) {
 	switch op.Kind {
 	case "create-table":
 		if len(op.Columns) == 0 {
-			return one("", bad("Add at least one column"))
+			return one("", bad("Tambahkan minimal satu kolom"))
 		}
 		var defs, keys []string
 		seen := map[string]bool{}
@@ -191,14 +191,14 @@ func (g gen) common(op Op) ([]string, bool, error) {
 				return one("", err)
 			}
 			if k := strings.ToLower(c.Name); seen[k] {
-				return one("", bad("The column name %s is used twice", c.Name))
+				return one("", bad("Nama kolom %s dipakai dua kali", c.Name))
 			} else {
 				seen[k] = true
 			}
 			if c.Auto {
 				autos++
 				if !g.ms && !c.Key {
-					return one("", bad("%s: an AUTO_INCREMENT column must be part of the primary key", c.Name))
+					return one("", bad("%s: kolom AUTO_INCREMENT harus masuk primary key", c.Name))
 				}
 			}
 			defs = append(defs, "    "+d)
@@ -207,7 +207,7 @@ func (g gen) common(op Op) ([]string, bool, error) {
 			}
 		}
 		if autos > 1 {
-			return one("", bad("Only one column can be an automatic number"))
+			return one("", bad("Cuma satu kolom yang boleh jadi nomor otomatis"))
 		}
 		if len(keys) > 0 {
 			k, err := g.list(keys)
@@ -223,7 +223,7 @@ func (g gen) common(op Op) ([]string, bool, error) {
 		return one("TRUNCATE TABLE "+g.t, nil)
 	case "add-column":
 		if len(op.Columns) != 1 {
-			return one("", bad("Describe one column"))
+			return one("", bad("Isi satu kolom saja"))
 		}
 		d, err := g.column(op.Columns[0], "")
 		if g.ms {
@@ -251,7 +251,7 @@ func (g gen) common(op Op) ([]string, bool, error) {
 	case "add-check":
 		n, err := g.q(op.Name)
 		if err == nil && strings.TrimSpace(op.Expression) == "" {
-			err = bad("Enter a condition")
+			err = bad("Isi kondisinya dulu")
 		}
 		return one("ALTER TABLE "+g.t+" ADD CONSTRAINT "+n+" CHECK ("+op.Expression+")", err)
 	case "add-foreign-key":
@@ -268,7 +268,7 @@ func (g gen) common(op Op) ([]string, bool, error) {
 			return one("", err)
 		}
 		if len(op.Keys) != len(op.RefColumns) {
-			return one("", bad("Both sides of a foreign key need the same number of columns"))
+			return one("", bad("Jumlah kolom di kedua sisi foreign key harus sama"))
 		}
 		target, err := g.c.Adapter.QuoteRef(domain.ObjectRef{Database: g.ref.Database, Schema: op.RefSchema, Name: op.RefTable})
 		if err != nil {
@@ -278,13 +278,13 @@ func (g gen) common(op Op) ([]string, bool, error) {
 			s, e1 := g.q(op.RefSchema)
 			t, e2 := g.q(op.RefTable)
 			if e1 != nil || e2 != nil {
-				return one("", bad("Choose the referenced table"))
+				return one("", bad("Pilih tabel tujuannya"))
 			}
 			target = s + "." + t
 		}
 		s := "ALTER TABLE " + g.t + " ADD CONSTRAINT " + n + " FOREIGN KEY (" + cols + ") REFERENCES " + target + " (" + refs + ")"
 		if !actions[op.OnDelete] || !actions[op.OnUpdate] || (g.ms && (op.OnDelete == "RESTRICT" || op.OnUpdate == "RESTRICT")) {
-			return one("", bad("Unknown referential action"))
+			return one("", bad("Aksi relasi tidak dikenal"))
 		}
 		if op.OnDelete != "" {
 			s += " ON DELETE " + op.OnDelete
@@ -312,7 +312,7 @@ func (g gen) definition(name string) (string, error) {
 			return strings.TrimSuffix(d, ","), nil
 		}
 	}
-	return "", bad("Column %s does not exist any more; refresh the table", name)
+	return "", bad("Kolom %s sudah tidak ada. Refresh dulu tabelnya", name)
 }
 
 func (g gen) mysql(op Op) ([]string, error) {
@@ -324,7 +324,7 @@ func (g gen) mysql(op Op) ([]string, error) {
 	case "rename-table":
 		to := g.ref
 		if to.Name = op.NewName; strings.TrimSpace(op.NewName) == "" {
-			return nil, bad("Enter a name")
+			return nil, bad("Isi namanya dulu")
 		}
 		n, err := g.c.Adapter.QuoteRef(to)
 		return []string{"RENAME TABLE " + g.t + " TO " + n}, err
@@ -340,7 +340,7 @@ func (g gen) mysql(op Op) ([]string, error) {
 		return []string{alter + "CHANGE COLUMN " + a + " " + b + " " + d}, err
 	case "change-column":
 		if len(op.Columns) != 1 {
-			return nil, bad("Describe one column")
+			return nil, bad("Isi satu kolom saja")
 		}
 		c := op.Columns[0]
 		d, err := g.definition(c.Name)
@@ -352,7 +352,7 @@ func (g gen) mysql(op Op) ([]string, error) {
 			d, comment = d[:i], d[i:]
 		}
 		if x := extras.FindString(d); x != "" {
-			return nil, domain.NewError(domain.CodeUnsupported, "%s uses the option %s, which this form would lose. Change it with SQL: open the DDL tab for its definition.", c.Name, strings.ToUpper(x))
+			return nil, domain.NewError(domain.CodeUnsupported, "%s pakai opsi %s, yang bakal hilang kalau diubah lewat form ini. Ubah lewat SQL saja, definisinya ada di tab DDL.", c.Name, strings.ToUpper(x))
 		}
 		c.Auto = strings.Contains(strings.ToUpper(d), "AUTO_INCREMENT")
 		n, err := g.column(c, "")
@@ -370,7 +370,7 @@ func (g gen) mysql(op Op) ([]string, error) {
 		n, err := g.q(op.Name)
 		return []string{alter + "DROP FOREIGN KEY " + n}, err
 	}
-	return nil, bad("Unknown operation %q", op.Kind)
+	return nil, bad("Operasi %q tidak dikenal", op.Kind)
 }
 
 func (g gen) tsql(op Op) ([]string, error) {
@@ -397,7 +397,7 @@ func (g gen) tsql(op Op) ([]string, error) {
 			LEFT JOIN `+db+`.sys.default_constraints d ON d.object_id = c.default_object_id
 			WHERE c.object_id = OBJECT_ID(@p1) AND c.name = @p2`, g.t, name).Scan(&constraint, &definition, &collation)
 		if errors.Is(err, sql.ErrNoRows) {
-			err = bad("Column %s does not exist any more; refresh the table", name)
+			err = bad("Kolom %s sudah tidak ada. Refresh dulu tabelnya", name)
 		}
 		return
 	}
@@ -410,7 +410,7 @@ func (g gen) tsql(op Op) ([]string, error) {
 	}
 	rename := func(old, typ string) ([]string, error) {
 		if strings.TrimSpace(op.NewName) == "" {
-			return nil, bad("Enter a name")
+			return nil, bad("Isi namanya dulu")
 		}
 		s := "EXEC " + db + ".sys.sp_rename " + text(old) + ", " + text(op.NewName)
 		if typ != "" {
@@ -429,7 +429,7 @@ func (g gen) tsql(op Op) ([]string, error) {
 		return rename(object+"."+n, "COLUMN")
 	case "change-column":
 		if len(op.Columns) != 1 {
-			return nil, bad("Describe one column")
+			return nil, bad("Isi satu kolom saja")
 		}
 		c := op.Columns[0]
 		cons, def, coll, err := column(c.Name)
@@ -471,7 +471,7 @@ func (g gen) tsql(op Op) ([]string, error) {
 		var constraint bool
 		err := g.c.DB.QueryRowContext(g.ctx, `SELECT CASE WHEN is_primary_key = 1 OR is_unique_constraint = 1 THEN 1 ELSE 0 END FROM `+db+`.sys.indexes WHERE object_id = OBJECT_ID(@p1) AND name = @p2`, g.t, op.Name).Scan(&constraint)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, bad("Index %s does not exist any more; refresh the table", op.Name)
+			return nil, bad("Index %s sudah tidak ada. Refresh dulu tabelnya", op.Name)
 		}
 		if err != nil {
 			return nil, err
@@ -485,5 +485,5 @@ func (g gen) tsql(op Op) ([]string, error) {
 		n, err := g.q(op.Name)
 		return []string{alter + "DROP CONSTRAINT " + n}, err
 	}
-	return nil, bad("Unknown operation %q", op.Kind)
+	return nil, bad("Operasi %q tidak dikenal", op.Kind)
 }

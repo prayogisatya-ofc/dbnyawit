@@ -52,7 +52,7 @@ func Preview(path string, s Source) (ImportPreview, error) {
 			break
 		}
 		if err != nil {
-			p.Problem = fmt.Sprintf("Row %d: %s", line, message(err))
+			p.Problem = fmt.Sprintf("Baris %d: %s", line, message(err))
 			break
 		}
 		for i := range row {
@@ -98,13 +98,13 @@ func (s *Service) Import(c *connection.Conn, st *domain.Structure, path string, 
 		return Status{}, domain.NewError(domain.CodeValidation, f, a...)
 	}
 	if st.Ref.Kind != domain.ObjTable {
-		return Status{}, domain.NewError(domain.CodeUnsupported, "Data can only be imported into tables")
+		return Status{}, domain.NewError(domain.CodeUnsupported, "Data cuma bisa diimpor ke tabel")
 	}
 	if c.ReadOnly() && !im.Check {
-		return Status{}, domain.NewError(domain.CodeReadOnly, "%s is read-only. Unlock writes to import data.", c.Profile.Name)
+		return Status{}, domain.NewError(domain.CodeReadOnly, "%s hanya baca. Buka kuncinya buat import data.", c.Profile.Name)
 	}
 	if im.Skip && im.Atomic {
-		return bad("An all-or-nothing import cannot skip rows")
+		return bad("Import dengan satu transaksi tidak bisa melewati baris")
 	}
 	if im.Batch <= 0 {
 		im.Batch = 500
@@ -122,11 +122,11 @@ func (s *Service) Import(c *connection.Conn, st *domain.Structure, path string, 
 		col, ok := st.Column(m.Column)
 		switch {
 		case !ok:
-			return bad("Column %q does not exist any more; refresh the table", m.Column)
+			return bad("Kolom %q sudah tidak ada. Refresh dulu tabelnya", m.Column)
 		case used[m.Column]:
-			return bad("Column %s is used twice", m.Column)
+			return bad("Kolom %s dipakai dua kali", m.Column)
 		case col.Lock() != "" && !col.Identity:
-			return bad("Column %s %s", col.Name, col.Lock())
+			return bad("Kolom %s %s", col.Name, col.Lock())
 		}
 		used[m.Column] = true
 		identity = identity || col.Identity
@@ -137,11 +137,11 @@ func (s *Service) Import(c *connection.Conn, st *domain.Structure, path string, 
 		t.cols, names = append(t.cols, col), append(names, q)
 	}
 	if len(t.cols) == 0 {
-		return bad("Map at least one column")
+		return bad("Pasangkan minimal satu kolom")
 	}
 	for _, col := range st.Columns {
 		if !used[col.Name] && !col.Nullable && col.Default == nil && col.Lock() == "" {
-			return bad("Column %s needs a value: it allows no NULL and has no default", col.Name)
+			return bad("Kolom %s wajib diisi: tidak boleh NULL dan tidak punya default", col.Name)
 		}
 	}
 	src, _, err := openSource(path, im.Source)
@@ -151,7 +151,7 @@ func (s *Service) Import(c *connection.Conn, st *domain.Structure, path string, 
 	for _, m := range im.Mapping {
 		if m.Source < 0 || m.Source >= len(src.Columns()) {
 			src.Close()
-			return bad("The file has no column %d", m.Source+1)
+			return bad("File ini tidak punya kolom %d", m.Source+1)
 		}
 	}
 	ms := c.Profile.Engine.Dialect() == domain.DialectTSQL
@@ -173,9 +173,9 @@ func (s *Service) Import(c *connection.Conn, st *domain.Structure, path string, 
 		var engine string
 		if t.safe, engine = rowedit.Transactional(k.ctx, c, st.Ref); !t.safe {
 			if im.Atomic {
-				return domain.NewError(domain.CodeUnsupported, "The storage engine %s cannot roll back, so an all-or-nothing import is not possible", engine)
+				return domain.NewError(domain.CodeUnsupported, "Storage engine %s tidak bisa rollback, jadi import dengan satu transaksi tidak bisa dilakukan", engine)
 			}
-			k.st.Notes = []string{fmt.Sprintf("The storage engine %s cannot roll back: rows were saved one by one.", engine)}
+			k.st.Notes = []string{fmt.Sprintf("Storage engine %s tidak bisa rollback: baris disimpan satu per satu.", engine)}
 		}
 		var err error
 		if t.conn, err = c.DB.Conn(k.ctx); err != nil {
@@ -249,7 +249,7 @@ func (t *importer) read(src records, flush func([]inRow) error) error {
 				row.cells[i] = v
 				row.size += len(v.Text)
 				if v.Null && !t.cols[i].Nullable {
-					err = rowError{t.cols[i].Name + " does not allow NULL"}
+					err = rowError{t.cols[i].Name + " tidak boleh NULL"}
 				} else if !v.Null {
 					if _, _, e := t.c.Adapter.Param(t.cols[i], v.Text, 1); e != nil {
 						err = rowError{t.cols[i].Name + ": " + domain.AsError(e).Message}
@@ -283,7 +283,7 @@ func (t *importer) reject(line int, text string) error {
 	if t.im.Skip || t.im.Check {
 		return nil
 	}
-	e := domain.NewError(domain.CodeValidation, "Row %d: %s", line, text)
+	e := domain.NewError(domain.CodeValidation, "Baris %d: %s", line, text)
 	e.Hint = t.kept()
 	return e
 }
@@ -291,9 +291,9 @@ func (t *importer) reject(line int, text string) error {
 func (t *importer) kept() string {
 	switch {
 	case t.im.Atomic || t.st.Rows == 0:
-		return "Nothing was imported."
+		return "Tidak ada yang diimpor."
 	}
-	return fmt.Sprintf("%d rows were imported before it and stay.", t.st.Rows)
+	return fmt.Sprintf("%d baris sebelumnya sudah masuk dan tetap tersimpan.", t.st.Rows)
 }
 
 func (t *importer) insert(q execer, rows []inRow) error {
@@ -344,7 +344,7 @@ func (t *importer) commitError(err error, line int, rows int64) error {
 	if e := t.c.Adapter.MapError(err); e.Code == domain.CodeSQL {
 		return e
 	}
-	return &domain.Error{Code: domain.CodeUnknown, Message: fmt.Sprintf("The connection was lost while saving %d rows (from row %d). They may or may not be saved.", rows, line), Hint: "Check the table before importing again."}
+	return &domain.Error{Code: domain.CodeUnknown, Message: fmt.Sprintf("Koneksi terputus waktu menyimpan %d baris (mulai baris %d). Bisa jadi tersimpan, bisa jadi tidak.", rows, line), Hint: "Cek dulu tabelnya sebelum import lagi."}
 }
 
 func (t *importer) flush(rows []inRow) error {
@@ -355,7 +355,7 @@ func (t *importer) flush(rows []inRow) error {
 	if t.tx != nil {
 		if err := t.insert(t.tx, rows); err != nil {
 			e := *t.c.Adapter.MapError(err)
-			e.Message, e.Hint = fmt.Sprintf("Rows %d to %d: %s", first, last, e.Message), "Nothing was imported."
+			e.Message, e.Hint = fmt.Sprintf("Baris %d sampai %d: %s", first, last, e.Message), "Tidak ada yang diimpor."
 			return &e
 		}
 		t.st.Rows += int64(len(rows))
@@ -375,7 +375,7 @@ func (t *importer) flush(rows []inRow) error {
 	e := t.c.Adapter.MapError(err)
 	if tx.Rollback() != nil || !certain(e) || t.ctx.Err() != nil {
 		x := *e
-		x.Message, x.Hint = fmt.Sprintf("Rows %d to %d were not imported: %s", first, last, e.Message), t.kept()
+		x.Message, x.Hint = fmt.Sprintf("Baris %d sampai %d tidak diimpor: %s", first, last, e.Message), t.kept()
 		return &x
 	}
 	// The whole batch is rolled back. Insert its rows one by one to find the

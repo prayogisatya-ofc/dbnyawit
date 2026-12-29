@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -49,15 +50,15 @@ func version(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString
 func fileErr(err error, doing string) error {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return domain.WrapError(domain.CodeConflict, err, "The file no longer exists")
+		return domain.WrapError(domain.CodeConflict, err, "Filenya sudah tidak ada")
 	case errors.Is(err, fs.ErrPermission):
-		return domain.WrapError(domain.CodePermission, err, "You do not have permission to %s this file", doing)
+		return domain.WrapError(domain.CodePermission, err, "Kamu tidak punya izin buat %s file ini", doing)
 	}
 	var pe *fs.PathError
 	if errors.As(err, &pe) {
-		return domain.WrapError(domain.CodeInternal, err, "Cannot %s the file: %v", doing, pe.Err)
+		return domain.WrapError(domain.CodeInternal, err, "Gagal %s file: %v", doing, pe.Err)
 	}
-	return domain.WrapError(domain.CodeInternal, err, "Cannot %s the file: %v", doing, err)
+	return domain.WrapError(domain.CodeInternal, err, "Gagal %s file: %v", doing, err)
 }
 
 // Open detects UTF-8, UTF-8 with BOM and UTF-16 with BOM. Anything else needs
@@ -65,17 +66,17 @@ func fileErr(err error, doing string) error {
 func Open(path, enc string) (*File, error) {
 	st, err := os.Stat(path)
 	if err != nil {
-		return nil, fileErr(err, "open")
+		return nil, fileErr(err, "membuka")
 	}
 	if !st.Mode().IsRegular() {
-		return nil, domain.NewError(domain.CodeValidation, "This is not a regular file")
+		return nil, domain.NewError(domain.CodeValidation, "Ini bukan file biasa")
 	}
 	if st.Size() > MaxSize {
-		return nil, domain.NewError(domain.CodeUnsupported, "The file is %.1f MiB. The editor opens files up to %d MiB.", float64(st.Size())/(1<<20), MaxSize>>20)
+		return nil, domain.NewError(domain.CodeFileTooLarge, "Ukuran file ini %s MiB. Editor cuma bisa membuka file sampai %d MiB.", strings.Replace(fmt.Sprintf("%.1f", float64(st.Size())/(1<<20)), ".", ",", 1), MaxSize>>20)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fileErr(err, "open")
+		return nil, fileErr(err, "membuka")
 	}
 	f := &File{Path: path, Name: filepath.Base(path), Encoding: enc, Version: version(raw)}
 	body := raw
@@ -96,7 +97,7 @@ func Open(path, enc string) (*File, error) {
 	case "utf-8", "utf-8-bom":
 		body = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
 		if !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0 {
-			e := domain.NewError(domain.CodeUnsupported, "The file is not valid UTF-8. Choose its encoding to open it.")
+			e := domain.NewError(domain.CodeUnsupported, "File ini bukan UTF-8 yang valid. Pilih encodingnya buat membuka.")
 			e.Hint = "choose-encoding"
 			return nil, e
 		}
@@ -104,11 +105,11 @@ func Open(path, enc string) (*File, error) {
 	default:
 		e := encodings[f.Encoding]
 		if e == nil {
-			return nil, domain.NewError(domain.CodeValidation, "Unknown encoding %q", f.Encoding)
+			return nil, domain.NewError(domain.CodeValidation, "Encoding %q tidak dikenal", f.Encoding)
 		}
 		out, err := e.NewDecoder().Bytes(raw)
 		if err != nil || (strings.HasPrefix(f.Encoding, "utf-16") && (len(raw)%2 != 0 || bytes.ContainsRune(out, utf8.RuneError))) {
-			return nil, domain.NewError(domain.CodeUnsupported, "The file is not valid %s", f.Encoding)
+			return nil, domain.NewError(domain.CodeUnsupported, "File ini bukan %s yang valid", f.Encoding)
 		}
 		text = string(out)
 	}
@@ -137,8 +138,8 @@ type Reader struct {
 func (r *Reader) Read(p []byte) (int, error) {
 	n, err := r.Reader.Read(p)
 	if err != nil && err != io.EOF {
-		e := domain.NewError(domain.CodeUnsupported, "The file is not valid %s", r.Enc)
-		e.Hint = "Choose another encoding."
+		e := domain.NewError(domain.CodeUnsupported, "File ini bukan %s yang valid", r.Enc)
+		e.Hint = "Pilih encoding lain."
 		return n, e
 	}
 	return n, err
@@ -161,19 +162,19 @@ func (c counter) Read(p []byte) (int, error) {
 func Stream(path, enc string) (*Reader, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, fileErr(err, "open")
+		return nil, fileErr(err, "membuka")
 	}
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() {
 		_ = f.Close()
-		return nil, domain.NewError(domain.CodeValidation, "This is not a regular file")
+		return nil, domain.NewError(domain.CodeValidation, "Ini bukan file biasa")
 	}
 	r := &Reader{f: f, Size: st.Size(), Mod: st.ModTime(), Enc: enc}
 	head := make([]byte, 3)
 	n, _ := io.ReadFull(f, head)
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		_ = f.Close()
-		return nil, fileErr(err, "read")
+		return nil, fileErr(err, "membaca")
 	}
 	head = head[:n]
 	if enc == "" {
@@ -197,7 +198,7 @@ func Stream(path, enc string) (*Reader, error) {
 		r.Reader = e.NewDecoder().Reader(in)
 	default:
 		_ = f.Close()
-		return nil, domain.NewError(domain.CodeValidation, "Unknown encoding %q", enc)
+		return nil, domain.NewError(domain.CodeValidation, "Encoding %q tidak dikenal", enc)
 	}
 	return r, nil
 }
@@ -206,7 +207,7 @@ func Stream(path, enc string) (*Reader, error) {
 func Changed(path, ver string) (bool, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return true, fileErr(err, "read")
+		return true, fileErr(err, "membaca")
 	}
 	return version(raw) != ver, nil
 }
@@ -224,11 +225,11 @@ func encode(f File) ([]byte, error) {
 	}
 	e := encodings[f.Encoding]
 	if e == nil {
-		return nil, domain.NewError(domain.CodeValidation, "Unknown encoding %q", f.Encoding)
+		return nil, domain.NewError(domain.CodeValidation, "Encoding %q tidak dikenal", f.Encoding)
 	}
 	b, err := e.NewEncoder().Bytes([]byte(text))
 	if err != nil {
-		return nil, domain.NewError(domain.CodeValidation, "The text contains characters that %s cannot represent. Save it as UTF-8 instead.", f.Encoding)
+		return nil, domain.NewError(domain.CodeValidation, "Teksnya berisi karakter yang tidak ada di %s. Simpan sebagai UTF-8 saja.", f.Encoding)
 	}
 	return b, nil
 }
@@ -246,7 +247,7 @@ func Save(f File, overwrite bool) (*File, error) {
 			return nil, err
 		}
 		if changed && err == nil {
-			return nil, domain.NewError(domain.CodeConflict, "The file was changed by another program since you opened it")
+			return nil, domain.NewError(domain.CodeConflict, "File ini diubah program lain sejak kamu buka")
 		}
 	}
 	if err := WriteAtomic(f.Path, func(w *os.File) error { _, err := w.Write(b); return err }); err != nil {
@@ -268,7 +269,7 @@ func WriteAtomic(path string, write func(*os.File) error) (err error) {
 	}
 	t, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
-		return fileErr(err, "write")
+		return fileErr(err, "menulis")
 	}
 	defer func() {
 		if err != nil {
@@ -281,19 +282,19 @@ func WriteAtomic(path string, write func(*os.File) error) (err error) {
 		if errors.As(err, &de) {
 			return err
 		}
-		return fileErr(err, "write")
+		return fileErr(err, "menulis")
 	}
 	if err = t.Sync(); err != nil {
-		return fileErr(err, "write")
+		return fileErr(err, "menulis")
 	}
 	if err = t.Close(); err != nil {
-		return fileErr(err, "write")
+		return fileErr(err, "menulis")
 	}
 	if err = os.Chmod(t.Name(), mode); err != nil {
-		return fileErr(err, "write")
+		return fileErr(err, "menulis")
 	}
 	if err = os.Rename(t.Name(), path); err != nil {
-		return fileErr(err, "write")
+		return fileErr(err, "menulis")
 	}
 	return nil
 }

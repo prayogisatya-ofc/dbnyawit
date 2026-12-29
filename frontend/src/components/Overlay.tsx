@@ -28,7 +28,7 @@ export function Modal({ title, onClose, children, footer, width = 520, z = 40 }:
         onKeyDown={(e) => { trap(e); if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
         <header className="flex items-center h-10 px-4 border-b border-line shrink-0">
           <h2 className="font-semibold truncate flex-1">{title}</h2>
-          <button className="tool px-1.5" aria-label="Close" onClick={onClose}><X size={16} /></button>
+          <button className="tool px-1.5" aria-label="Tutup" onClick={onClose}><X size={16} /></button>
         </header>
         <div className="p-4 overflow-auto min-h-0">{children}</div>
         {footer && <footer className="flex justify-end gap-2 px-4 py-3 border-t border-line shrink-0">{footer}</footer>}
@@ -82,7 +82,7 @@ export function Toasts() {
         <div key={t.id} className="flex gap-2.5 p-3 bg-panel border border-line rounded-md shadow-sm">
           {t.severity === 'info' ? <Info size={16} className="text-accent shrink-0 mt-0.5" /> : <AlertTriangle size={16} className={`shrink-0 mt-0.5 ${t.severity === 'error' ? 'text-danger' : 'text-warn'}`} />}
           <div className="flex-1 min-w-0 break-words select-text">{t.text}{t.hint && <p className="text-muted mt-1">{t.hint}</p>}</div>
-          <button className="tool h-5 px-0.5" aria-label="Dismiss" onClick={() => dismiss(t.id)}><X size={14} /></button>
+          <button className="tool h-5 px-0.5" aria-label="Tutup notifikasi" onClick={() => dismiss(t.id)}><X size={14} /></button>
         </div>
       ))}
     </div>

@@ -6,14 +6,14 @@ import { Modal } from '../../components/Overlay'
 import { set, useApp, type Design } from '../../stores/app'
 
 const TITLE: Record<DesignKind, string> = {
-  'create-table': 'New table', 'rename-table': 'Rename table', 'drop-table': 'Drop table', 'truncate-table': 'Empty table', 'add-column': 'Add column', 'change-column': 'Change column',
-  'rename-column': 'Rename column', 'drop-column': 'Drop column', 'add-index': 'Add index', 'drop-index': 'Drop index', 'add-primary-key': 'Add primary key', 'add-foreign-key': 'Add foreign key',
-  'drop-foreign-key': 'Drop foreign key', 'add-check': 'Add check', 'create-database': 'New database', 'drop-database': 'Drop database', 'create-schema': 'New schema', 'drop-schema': 'Drop schema',
+  'create-table': 'Tabel baru', 'rename-table': 'Ganti nama tabel', 'drop-table': 'Hapus tabel', 'truncate-table': 'Kosongkan tabel', 'add-column': 'Tambah kolom', 'change-column': 'Ubah kolom',
+  'rename-column': 'Ganti nama kolom', 'drop-column': 'Hapus kolom', 'add-index': 'Tambah index', 'drop-index': 'Hapus index', 'add-primary-key': 'Tambah primary key', 'add-foreign-key': 'Tambah foreign key',
+  'drop-foreign-key': 'Hapus foreign key', 'add-check': 'Tambah check', 'create-database': 'Database baru', 'drop-database': 'Hapus database', 'create-schema': 'Schema baru', 'drop-schema': 'Hapus schema',
 }
 const LOSS: Partial<Record<DesignKind, string>> = {
-  'drop-table': 'The table and all its rows are deleted.', 'truncate-table': 'All rows are deleted.', 'drop-column': 'The column and its values are deleted.', 'drop-database': 'The database and everything in it is deleted.',
-  'drop-schema': 'The schema is deleted. The server refuses this while it still contains objects.', 'drop-index': 'Queries that use the index can become slower, and a unique index stops being enforced.', 'drop-foreign-key': 'The server stops checking this reference.',
-  'change-column': 'Values that do not fit the new type can be lost or make the change fail.',
+  'drop-table': 'Tabel dan semua barisnya bakal dihapus.', 'truncate-table': 'Semua baris bakal dihapus.', 'drop-column': 'Kolom dan semua isinya bakal dihapus.', 'drop-database': 'Database dan semua isinya bakal dihapus.',
+  'drop-schema': 'Schema bakal dihapus. Server menolak kalau masih ada isinya.', 'drop-index': 'Query yang pakai index ini bisa jadi lebih lambat, dan index unik tidak lagi menjaga keunikan data.', 'drop-foreign-key': 'Server tidak lagi mengecek relasi ini.',
+  'change-column': 'Isi yang tidak muat di tipe baru bisa hilang atau bikin perubahan gagal.',
 }
 const TYPES = {
   mysql: ['int', 'bigint', 'tinyint(1)', 'decimal(18,2)', 'double', 'varchar(255)', 'char(36)', 'text', 'longtext', 'date', 'datetime', 'datetime(6)', 'timestamp', 'time', 'json', 'varbinary(255)', 'longblob', "enum('a','b')"],
@@ -27,7 +27,7 @@ function Picker({ all, value, onChange, label }: { all: string[]; value: string[
   return (
     <fieldset className="flex-1 min-w-0"><legend className="label mb-1">{label}</legend>
       <div className="max-h-40 overflow-auto border border-line rounded p-1.5 flex flex-col gap-1">
-        {all.length === 0 && <span className="text-muted">None</span>}
+        {all.length === 0 && <span className="text-muted">Tidak ada</span>}
         {all.map((c) => { const i = value.indexOf(c); return (
           <label key={c} className="flex items-center gap-2"><input type="checkbox" checked={i >= 0} onChange={() => onChange(i >= 0 ? value.filter((x) => x !== c) : [...value, c])} />
             <span className="truncate flex-1">{c}</span>{i >= 0 && value.length > 1 && <span className="text-muted text-xs">{i + 1}</span>}</label>) })}
@@ -88,46 +88,46 @@ export function DesignDialog({ d }: { d: Design }) {
   const what = [ref.database, ref.schema, ref.name].filter(Boolean).join('.')
   return (
     <Modal title={title} onClose={close} width={inTable ? 860 : 620} footer={<>
-      <button className="btn mr-auto" disabled={!text} onClick={() => copy(text, 'SQL')}>Copy SQL</button>
-      <button className="btn" onClick={close}>Cancel</button>
-      <button className="btn" disabled={!text} onClick={() => { close(); newSql({ profileId, database, text, title }) }}>Open in editor</button>
-      <button className={`btn ${LOSS[kind] ? 'btn-danger' : 'btn-primary'}`} disabled={!text} onClick={() => { close(); void runInNewTab(profileId, database, text, title) }}>Run</button>
+      <button className="btn mr-auto" disabled={!text} onClick={() => copy(text, 'SQL')}>Salin SQL</button>
+      <button className="btn" onClick={close}>Batal</button>
+      <button className="btn" disabled={!text} onClick={() => { close(); newSql({ profileId, database, text, title }) }}>Buka di editor</button>
+      <button className={`btn ${LOSS[kind] ? 'btn-danger' : 'btn-primary'}`} disabled={!text} onClick={() => { close(); void runInNewTab(profileId, database, text, title) }}>Jalankan</button>
     </>}>
       <div className="flex flex-col gap-3">
         {what && <p className="text-muted select-text">{what}{d.name && !kind.endsWith('-database') && !kind.endsWith('-schema') && `, ${d.name}`}</p>}
         {LOSS[kind] && <p className="text-danger">{LOSS[kind]}</p>}
-        {inTable && <Row label="Table name"><input className="field" data-autofocus value={tableName} onChange={(e) => setTableName(e.target.value)} /></Row>}
-        {(kind === 'create-database' || kind === 'create-schema' || (kind.startsWith('add-') && kind !== 'add-column')) && <Row label="Name"><input className="field" data-autofocus value={op.name} onChange={(e) => edit({ name: e.target.value })} /></Row>}
-        {kind.startsWith('rename') && <Row label="New name"><input className="field" data-autofocus value={op.newName} onChange={(e) => edit({ newName: e.target.value })} /></Row>}
+        {inTable && <Row label="Nama tabel"><input className="field" data-autofocus value={tableName} onChange={(e) => setTableName(e.target.value)} /></Row>}
+        {(kind === 'create-database' || kind === 'create-schema' || (kind.startsWith('add-') && kind !== 'add-column')) && <Row label="Nama"><input className="field" data-autofocus value={op.name} onChange={(e) => edit({ name: e.target.value })} /></Row>}
+        {kind.startsWith('rename') && <Row label="Nama baru"><input className="field" data-autofocus value={op.newName} onChange={(e) => edit({ newName: e.target.value })} /></Row>}
         {op.columns.length > 0 && <>
           <datalist id="column-types">{(ms ? TYPES.sqlserver : TYPES.mysql).map((t) => <option key={t} value={t} />)}</datalist>
-          <table aria-label="Columns"><thead><tr className="text-left label"><th className="font-normal">Name</th><th className="font-normal">Type</th><th className="font-normal px-1.5">NULL</th>{inTable && <><th className="font-normal px-1.5">Key</th></>}{kind !== 'change-column' && <th className="font-normal px-1.5" title={ms ? 'IDENTITY' : 'AUTO_INCREMENT'}>Auto</th>}<th className="font-normal">Default (SQL)</th>{inTable && <th aria-label="Order" />}</tr></thead>
+          <table aria-label="Kolom"><thead><tr className="text-left label"><th className="font-normal">Nama</th><th className="font-normal">Tipe</th><th className="font-normal px-1.5">NULL</th>{inTable && <><th className="font-normal px-1.5">Key</th></>}{kind !== 'change-column' && <th className="font-normal px-1.5" title={ms ? 'IDENTITY' : 'AUTO_INCREMENT'}>Otomatis</th>}<th className="font-normal">Default (SQL)</th>{inTable && <th aria-label="Urutan" />}</tr></thead>
             <tbody>{op.columns.map((c, i) => (
               <tr key={i}>
-                <td className="pr-1.5 py-0.5"><input className="field" aria-label={`Column ${i + 1} name`} value={c.name} readOnly={kind === 'change-column'} data-autofocus={kind === 'add-column' || undefined} onChange={(e) => col(i, { name: e.target.value })} /></td>
-                <td className="pr-1.5 py-0.5"><input className="field font-mono" list="column-types" aria-label={`Column ${i + 1} type`} value={c.type} data-autofocus={kind === 'change-column' || undefined} onChange={(e) => col(i, { type: e.target.value })} /></td>
-                <td className="px-1.5"><input type="checkbox" aria-label={`Column ${i + 1} allows NULL`} checked={c.nullable && !c.key} disabled={c.key} onChange={(e) => col(i, { nullable: e.target.checked })} /></td>
-                {inTable && <td className="px-1.5"><input type="checkbox" aria-label={`Column ${i + 1} in primary key`} checked={c.key} onChange={(e) => col(i, { key: e.target.checked })} /></td>}
-                {kind !== 'change-column' && <td className="px-1.5"><input type="checkbox" aria-label={`Column ${i + 1} automatic number`} checked={c.auto} onChange={(e) => col(i, { auto: e.target.checked, default: '' })} /></td>}
-                <td className="py-0.5"><input className="field font-mono" aria-label={`Column ${i + 1} default`} disabled={c.auto} value={c.default} onChange={(e) => col(i, { default: e.target.value })} /></td>
+                <td className="pr-1.5 py-0.5"><input className="field" aria-label={`Kolom ${i + 1}, nama`} value={c.name} readOnly={kind === 'change-column'} data-autofocus={kind === 'add-column' || undefined} onChange={(e) => col(i, { name: e.target.value })} /></td>
+                <td className="pr-1.5 py-0.5"><input className="field font-mono" list="column-types" aria-label={`Kolom ${i + 1}, tipe`} value={c.type} data-autofocus={kind === 'change-column' || undefined} onChange={(e) => col(i, { type: e.target.value })} /></td>
+                <td className="px-1.5"><input type="checkbox" aria-label={`Kolom ${i + 1}, boleh NULL`} checked={c.nullable && !c.key} disabled={c.key} onChange={(e) => col(i, { nullable: e.target.checked })} /></td>
+                {inTable && <td className="px-1.5"><input type="checkbox" aria-label={`Kolom ${i + 1}, masuk primary key`} checked={c.key} onChange={(e) => col(i, { key: e.target.checked })} /></td>}
+                {kind !== 'change-column' && <td className="px-1.5"><input type="checkbox" aria-label={`Kolom ${i + 1}, nomor otomatis`} checked={c.auto} onChange={(e) => col(i, { auto: e.target.checked, default: '' })} /></td>}
+                <td className="py-0.5"><input className="field font-mono" aria-label={`Kolom ${i + 1}, default`} disabled={c.auto} value={c.default} onChange={(e) => col(i, { default: e.target.value })} /></td>
                 {inTable && <td className="whitespace-nowrap pl-1.5">
-                  {([[-1, 'up'], [1, 'down']] as const).map(([k, l]) => <button key={l} className="tool px-1 h-6" aria-label={`Move column ${i + 1} ${l}`} disabled={!op.columns[i + k]} onClick={() => { const n = [...op.columns]; [n[i], n[i + k]] = [n[i + k]!, n[i]!]; edit({ columns: n }) }}>{k < 0 ? <ArrowUp size={13} /> : <ArrowDown size={13} />}</button>)}
-                  <button className="tool px-1 h-6" aria-label={`Remove column ${i + 1}`} onClick={() => edit({ columns: op.columns.filter((_, k) => k !== i) })}><X size={13} /></button></td>}
+                  {([[-1, 'ke atas'], [1, 'ke bawah']] as const).map(([k, l]) => <button key={l} className="tool px-1 h-6" aria-label={`Pindahkan kolom ${i + 1} ${l}`} disabled={!op.columns[i + k]} onClick={() => { const n = [...op.columns]; [n[i], n[i + k]] = [n[i + k]!, n[i]!]; edit({ columns: n }) }}>{k < 0 ? <ArrowUp size={13} /> : <ArrowDown size={13} />}</button>)}
+                  <button className="tool px-1 h-6" aria-label={`Buang kolom ${i + 1}`} onClick={() => edit({ columns: op.columns.filter((_, k) => k !== i) })}><X size={13} /></button></td>}
               </tr>))}</tbody></table></>}
-        {inTable && <button className="tool self-start" onClick={() => edit({ columns: [...op.columns, blank()] })}><Plus size={14} />Add column</button>}
-        {kind === 'add-column' && <p className="text-muted">Generated columns and other special options need SQL: open the statement in the editor and extend it.</p>}
-        {(kind === 'add-index' || kind === 'add-primary-key') && <Picker label="Columns, in the order you choose them" all={cols} value={op.keys} onChange={(keys) => edit({ keys })} />}
-        {kind === 'add-index' && <label className="flex items-center gap-2"><input type="checkbox" checked={op.unique} onChange={(e) => edit({ unique: e.target.checked })} />Unique</label>}
-        {kind === 'add-check' && <Row label="Condition (SQL)"><input className="field font-mono" placeholder="price >= 0" value={op.expression} onChange={(e) => edit({ expression: e.target.value })} /></Row>}
+        {inTable && <button className="tool self-start" onClick={() => edit({ columns: [...op.columns, blank()] })}><Plus size={14} />Tambah kolom</button>}
+        {kind === 'add-column' && <p className="text-muted">Generated column dan opsi khusus lain perlu SQL: buka perintahnya di editor, lalu lengkapi sendiri.</p>}
+        {(kind === 'add-index' || kind === 'add-primary-key') && <Picker label="Kolom, sesuai urutan kamu memilih" all={cols} value={op.keys} onChange={(keys) => edit({ keys })} />}
+        {kind === 'add-index' && <label className="flex items-center gap-2"><input type="checkbox" checked={op.unique} onChange={(e) => edit({ unique: e.target.checked })} />Unik</label>}
+        {kind === 'add-check' && <Row label="Kondisi (SQL)"><input className="field font-mono" placeholder="price >= 0" value={op.expression} onChange={(e) => edit({ expression: e.target.value })} /></Row>}
         {fk && <>
-          <div className="flex gap-3">{ms && <Row label="Referenced schema"><input className="field" value={op.refSchema} onChange={(e) => edit({ refSchema: e.target.value, refTable: '', refColumns: [] })} /></Row>}
-            <Row label="Referenced table"><select className="field" value={op.refTable} onChange={(e) => edit({ refTable: e.target.value, refColumns: [] })}><option value="" />{tables.map((t) => <option key={t}>{t}</option>)}</select></Row></div>
-          <div className="flex gap-3"><Picker label="Columns" all={cols} value={op.keys} onChange={(keys) => edit({ keys })} /><Picker label="Referenced columns" all={refCols} value={op.refColumns} onChange={(refColumns) => edit({ refColumns })} /></div>
-          <div className="flex gap-3">{([['On delete', 'onDelete'], ['On update', 'onUpdate']] as const).map(([l, k]) => <Row key={k} label={l}><select className="field" value={op[k]} onChange={(e) => edit({ [k]: e.target.value })}>{['', 'NO ACTION', ...(ms ? [] : ['RESTRICT']), 'CASCADE', 'SET NULL', ...(ms ? ['SET DEFAULT'] : [])].map((x) => <option key={x} value={x}>{x || 'Server default'}</option>)}</select></Row>)}</div>
+          <div className="flex gap-3">{ms && <Row label="Schema tujuan"><input className="field" value={op.refSchema} onChange={(e) => edit({ refSchema: e.target.value, refTable: '', refColumns: [] })} /></Row>}
+            <Row label="Tabel tujuan"><select className="field" value={op.refTable} onChange={(e) => edit({ refTable: e.target.value, refColumns: [] })}><option value="" />{tables.map((t) => <option key={t}>{t}</option>)}</select></Row></div>
+          <div className="flex gap-3"><Picker label="Kolom" all={cols} value={op.keys} onChange={(keys) => edit({ keys })} /><Picker label="Kolom tujuan" all={refCols} value={op.refColumns} onChange={(refColumns) => edit({ refColumns })} /></div>
+          <div className="flex gap-3">{([['Waktu dihapus', 'onDelete'], ['Waktu diubah', 'onUpdate']] as const).map(([l, k]) => <Row key={k} label={l}><select className="field" value={op[k]} onChange={(e) => edit({ [k]: e.target.value })}>{['', 'NO ACTION', ...(ms ? [] : ['RESTRICT']), 'CASCADE', 'SET NULL', ...(ms ? ['SET DEFAULT'] : [])].map((x) => <option key={x} value={x}>{x || 'Default server'}</option>)}</select></Row>)}</div>
         </>}
         <div><div className="label mb-1">SQL</div>
-          <pre aria-label="Generated SQL" className={`min-h-16 max-h-60 overflow-auto p-2 bg-bg border border-line rounded font-mono text-xs select-text whitespace-pre-wrap break-words ${out.error ? 'text-muted' : ''}`}>{out.error || text}</pre>
-          {out.sql.length > 1 && <p className="text-muted mt-1">These statements run one after another. If one fails, the ones before it stay in effect.</p>}</div>
+          <pre aria-label="SQL yang dibuat" className={`min-h-16 max-h-60 overflow-auto p-2 bg-bg border border-line rounded font-mono text-xs select-text whitespace-pre-wrap break-words ${out.error ? 'text-muted' : ''}`}>{out.error || text}</pre>
+          {out.sql.length > 1 && <p className="text-muted mt-1">Perintah ini dijalankan satu per satu. Kalau ada yang gagal, yang sebelumnya tetap berlaku.</p>}</div>
       </div>
     </Modal>
   )

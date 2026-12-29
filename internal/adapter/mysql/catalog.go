@@ -90,7 +90,7 @@ func (a *Adapter) Structure(ctx context.Context, db *sql.DB, ref domain.ObjectRe
 		return nil, err
 	}
 	if len(st.Columns) == 0 {
-		return nil, domain.NewError(domain.CodeConflict, "%s does not exist or you have no permission to see it", ref)
+		return nil, domain.NewError(domain.CodeConflict, "%s tidak ada, atau kamu tidak punya izin melihatnya", ref)
 	}
 	if err := a.indexes(ctx, db, st); err != nil {
 		return nil, err
@@ -205,7 +205,7 @@ func (a *Adapter) Definition(ctx context.Context, db *sql.DB, ref domain.ObjectR
 	}
 	kw := map[domain.ObjectKind]string{domain.ObjTable: "TABLE", domain.ObjView: "VIEW", domain.ObjProcedure: "PROCEDURE", domain.ObjFunction: "FUNCTION"}[ref.Kind]
 	if kw == "" {
-		return "", "", adapter.Unsupported("Definition of " + string(ref.Kind))
+		return "", "", adapter.Unsupported("Definisi " + string(ref.Kind))
 	}
 	rows, err := db.QueryContext(ctx, "SHOW CREATE "+kw+" "+q)
 	if err != nil {
@@ -217,7 +217,7 @@ func (a *Adapter) Definition(ctx context.Context, db *sql.DB, ref domain.ObjectR
 		return "", "", err
 	}
 	if !rows.Next() {
-		return "", "", domain.NewError(domain.CodePermission, "No definition is available for %s", ref)
+		return "", "", domain.NewError(domain.CodePermission, "Definisi %s tidak tersedia", ref)
 	}
 	vals, ptrs := make([]sql.NullString, len(cols)), make([]any, len(cols))
 	for i := range vals {
@@ -229,10 +229,10 @@ func (a *Adapter) Definition(ctx context.Context, db *sql.DB, ref domain.ObjectR
 	for i, c := range cols {
 		if strings.HasPrefix(strings.ToLower(c), "create ") {
 			if !vals[i].Valid {
-				return "", "", domain.NewError(domain.CodePermission, "You do not have permission to see the definition of %s", ref)
+				return "", "", domain.NewError(domain.CodePermission, "Kamu tidak punya izin melihat definisi %s", ref)
 			}
 			return vals[i].String, "", rows.Err()
 		}
 	}
-	return "", "", adapter.Unsupported("Definition of " + string(ref.Kind))
+	return "", "", adapter.Unsupported("Definisi " + string(ref.Kind))
 }

@@ -38,12 +38,12 @@ export async function formatSql(sql: string, engine: Engine, tabWidth: number): 
   const one = (s: string) => {
     if (!s.trim()) return ''
     const r = format(s, { language: engine === 'sqlserver' ? 'transactsql' : engine, tabWidth, keywordCase: 'preserve', linesBetweenQueries: 1 })
-    if (essence(r, engine) !== essence(s, engine)) throw new Error('This SQL cannot be formatted without changing it.')
-    if (engine === 'sqlserver' && r.split('\n').some((l) => GO.test(l))) throw new Error('This SQL cannot be formatted without creating a new GO line.')
+    if (essence(r, engine) !== essence(s, engine)) throw new Error('SQL ini tidak bisa dirapikan tanpa mengubah isinya.')
+    if (engine === 'sqlserver' && r.split('\n').some((l) => GO.test(l))) throw new Error('SQL ini tidak bisa dirapikan tanpa bikin baris GO baru.')
     return r
   }
   if (engine !== 'sqlserver') {
-    if (/^\s*delimiter\b/im.test(sql)) throw new Error('Scripts with DELIMITER cannot be formatted. Select a single statement instead.')
+    if (/^\s*delimiter\b/im.test(sql)) throw new Error('Skrip dengan DELIMITER tidak bisa dirapikan. Pilih satu perintah saja.')
     return one(sql)
   }
   const out: string[] = []

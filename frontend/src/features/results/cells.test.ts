@@ -21,6 +21,6 @@ describe('cell display', () => {
     expect([inRange(s, 2, 1), inRange(s, 5, 3), inRange(s, 6, 2), inRange(s, 3, 0)]).toEqual([true, true, false, false])
   })
   it('formats durations and counts', () => {
-    expect([duration(3.21), duration(250), duration(1500), duration(125000), rowsText(1), rowsText(0)]).toEqual(['3.2 ms', '250 ms', '1.50 s', '2 min 5 s', '1 row', '0 rows'])
+    expect([duration(3.21), duration(250), duration(1500), duration(125000), rowsText(1), rowsText(0)]).toEqual(['3,2 ms', '250 ms', '1,50 dtk', '2 mnt 5 dtk', '1 baris', '0 baris'])
   })
 })

@@ -58,19 +58,19 @@ const SERVERS = {
 /** Fills the connection dialog like a user would and connects. */
 async function addConnection(h, engine, name, { environment } = {}) {
   const { page } = h, s = SERVERS[engine]
-  await page.getByRole('button', { name: 'New connection' }).first().click()
+  await page.getByRole('button', { name: 'Koneksi baru' }).first().click()
   const d = page.getByRole('dialog')
-  await d.getByLabel('Name', { exact: true }).fill(name)
-  await d.getByLabel('Database engine').selectOption(engine)
+  await d.getByLabel('Nama', { exact: true }).fill(name)
+  await d.getByLabel('Jenis database').selectOption(engine)
   await d.getByLabel('Host').fill('localhost')
   await d.getByLabel('Port').fill(String(s.port))
   await d.getByLabel('User').fill(s.user)
   await d.getByLabel('Password', { exact: true }).fill(PASSWORD)
-  await d.getByLabel('Default database').fill('nyawit_shop')
-  if (environment) await d.getByRole('combobox', { name: 'Environment' }).selectOption(environment)
+  await d.getByLabel('Database default').fill('nyawit_shop')
+  if (environment) await d.getByRole('combobox', { name: 'Lingkungan' }).selectOption(environment)
   await d.getByRole('tab', { name: 'SSL/TLS' }).click()
   h.answer(CA)
-  await d.getByRole('button', { name: 'Browse…' }).click()
+  await d.getByRole('button', { name: 'Pilih…' }).click()
   await page.waitForFunction((v) => [...document.querySelectorAll('input')].some((i) => i.value === v), CA)
   return d
 }
@@ -79,26 +79,26 @@ async function addConnection(h, engine, name, { environment } = {}) {
 async function connect(h, engine, name, opts) {
   const { page } = h
   const d = await addConnection(h, engine, name, opts)
-  await d.getByRole('button', { name: 'Save and connect' }).click()
+  await d.getByRole('button', { name: 'Simpan dan sambungkan' }).click()
   await password(h, name)
 }
 async function password(h, name) {
   const { page } = h
-  const ask = page.getByRole('dialog', { name: `Connect to ${name}` })
+  const ask = page.getByRole('dialog', { name: `Sambungkan ke ${name}` })
   await ask.getByLabel('Password').fill(PASSWORD)
-  await ask.getByRole('button', { name: 'Connect' }).click()
-  await page.getByRole('treeitem', { name }).getByLabel('connected', { exact: true }).waitFor()
+  await ask.getByRole('button', { name: 'Sambungkan' }).click()
+  await page.getByRole('treeitem', { name }).getByLabel('tersambung', { exact: true }).waitFor()
 }
 
 const item = (h, name) => h.page.getByRole('treeitem', { name, exact: false })
-const expand = async (h, name) => { await item(h, name).first().getByRole('button', { name: 'Expand' }).click() }
+const expand = async (h, name) => { await item(h, name).first().getByRole('button', { name: 'Buka' }).click() }
 
 /** Opens the tree down to the tables of the shop database. */
 async function openTables(h, engine, name) {
   await expand(h, name)
   await expand(h, 'nyawit_shop')
   if (engine === 'sqlserver') await expand(h, 'dbo')
-  await expand(h, 'Tables')
+  await expand(h, 'Tabel')
 }
 
 async function type(h, sql) {

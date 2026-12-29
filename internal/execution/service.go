@@ -131,7 +131,7 @@ func plan(c *connection.Conn, r Request) ([]unit, []string, error) {
 		return nil, nil, e
 	}
 	if len(units) == 0 {
-		return nil, nil, domain.NewError(domain.CodeValidation, "There is nothing to run")
+		return nil, nil, domain.NewError(domain.CodeValidation, "Tidak ada yang bisa dijalankan")
 	}
 	ro := c.ReadOnly()
 	var out []unit
@@ -143,21 +143,21 @@ func plan(c *connection.Conn, r Request) ([]unit, []string, error) {
 		if ro && !info.AllowedReadOnly() {
 			why := info.Reason
 			if why == "" {
-				why = info.Verb + " modifies data or structure"
+				why = info.Verb + " mengubah data atau struktur"
 			}
-			e := domain.NewError(domain.CodeReadOnly, "Blocked: this connection is read-only and the statement at line %d %s. Nothing was executed.", u.Line, strings.TrimSpace(why))
+			e := domain.NewError(domain.CodeReadOnly, "Ditolak: koneksi ini hanya baca. Perintah di baris %d: %s. Tidak ada yang dijalankan.", u.Line, strings.TrimSpace(why))
 			if info.Reason == "" {
-				e.Message = fmt.Sprintf("Blocked: this connection is read-only (%s at line %d). Nothing was executed.", info.Verb, u.Line)
+				e.Message = fmt.Sprintf("Ditolak: koneksi ini hanya baca (%s di baris %d). Tidak ada yang dijalankan.", info.Verb, u.Line)
 			}
 			e.Line, e.Batch = u.Line, i+1
-			e.Hint = "Unlock writes for this session if you really mean to change this database."
+			e.Hint = "Buka kuncinya kalau kamu memang mau mengubah database ini."
 			return nil, nil, e
 		}
 		if info.Destructive != "" {
-			reasons = append(reasons, fmt.Sprintf("Line %d: %s", u.Line, info.Destructive))
+			reasons = append(reasons, fmt.Sprintf("Baris %d: %s", u.Line, info.Destructive))
 		}
 		if u.Repeat > 1 {
-			reasons = append(reasons, fmt.Sprintf("Line %d: this batch runs %d times (GO %d)", u.Line, u.Repeat, u.Repeat))
+			reasons = append(reasons, fmt.Sprintf("Baris %d: batch ini dijalankan %d kali (GO %d)", u.Line, u.Repeat, u.Repeat))
 		}
 		if !info.AllowedReadOnly() {
 			writes++
@@ -165,7 +165,7 @@ func plan(c *connection.Conn, r Request) ([]unit, []string, error) {
 		out = append(out, unit{u, info})
 	}
 	if writes > 0 && c.Profile.Environment == domain.EnvProduction {
-		reasons = append([]string{fmt.Sprintf("%d of %d statements can change a PRODUCTION database", writes, len(out))}, reasons...)
+		reasons = append([]string{fmt.Sprintf("%d dari %d perintah bisa mengubah database PRODUCTION", writes, len(out))}, reasons...)
 	}
 	return out, reasons, nil
 }
@@ -188,7 +188,7 @@ func (s *Service) Start(r Request) (StartResult, error) {
 	}
 	s.mu.Unlock()
 	if !ses.mu.TryLock() {
-		return StartResult{}, domain.NewError(domain.CodeConflict, "This tab is already running a query")
+		return StartResult{}, domain.NewError(domain.CodeConflict, "Tab ini masih menjalankan query")
 	}
 	started := false
 	defer func() {
@@ -197,8 +197,8 @@ func (s *Service) Start(r Request) (StartResult, error) {
 		}
 	}()
 	if ses.Open && (ses.ProfileID != r.ProfileID || ses.Database != r.Database) {
-		e := domain.NewError(domain.CodeConflict, "The tab shows %q but its session is on %q. Nothing was executed.", r.Database, ses.Database)
-		e.Hint = "Select the database again, then run."
+		e := domain.NewError(domain.CodeConflict, "Tab menampilkan %q, tapi sesinya ada di %q. Tidak ada yang dijalankan.", r.Database, ses.Database)
+		e.Hint = "Pilih lagi databasenya, baru jalankan."
 		return StartResult{}, e
 	}
 	if len(reasons) > 0 && r.Confirm != r.token() {
@@ -347,7 +347,7 @@ func (j *Job) finish(st State, err *domain.Error) {
 	j.snap.State, j.snap.Error = st, err
 	j.snap.ElapsedMS = float64(time.Since(j.started).Microseconds()) / 1000
 	if j.hidden > 0 {
-		j.snap.Messages = append(j.snap.Messages, Message{Severity: "warning", Unit: j.unit, Text: fmt.Sprintf("%d more messages are not shown", j.hidden)})
+		j.snap.Messages = append(j.snap.Messages, Message{Severity: "warning", Unit: j.unit, Text: fmt.Sprintf("%d pesan lagi tidak ditampilkan", j.hidden)})
 	}
 	j.interrupt = nil
 	j.mu.Unlock()
@@ -422,7 +422,7 @@ func (s *Service) runScript(j *Job, c *connection.Conn, ses *session, units []un
 		}
 	}
 	if !j.waitSlot(c) {
-		end(Cancelled, domain.NewError(domain.CodeCancelled, "Cancelled before it started. Nothing was executed."))
+		end(Cancelled, domain.NewError(domain.CodeCancelled, "Dibatalkan sebelum mulai. Tidak ada yang dijalankan."))
 		return
 	}
 	defer func() { <-c.Jobs }()
@@ -446,7 +446,7 @@ func (s *Service) runScript(j *Job, c *connection.Conn, ses *session, units []un
 		ses.readOnly = ro
 	}
 	if strings.Contains(ses.sqlMode, "NO_BACKSLASH_ESCAPES") && strings.Contains(r.SQL, `\`) {
-		end(Failed, domain.NewError(domain.CodeUnsupported, `This session uses NO_BACKSLASH_ESCAPES and the script contains "\", so statement boundaries are ambiguous. Nothing was executed.`))
+		end(Failed, domain.NewError(domain.CodeUnsupported, `Sesi ini pakai NO_BACKSLASH_ESCAPES dan skripnya berisi "\", jadi batas antarperintah tidak jelas. Tidak ada yang dijalankan.`))
 		return
 	}
 
@@ -462,7 +462,7 @@ loop:
 		for rep := range u.Repeat {
 			if j.isCancelled() {
 				state = Cancelled
-				first = domain.NewError(domain.CodeCancelled, "Cancelled. %d of %d statements had already run.", i, len(units))
+				first = domain.NewError(domain.CodeCancelled, "Dibatalkan. %d dari %d perintah sudah terlanjur jalan.", i, len(units))
 				break loop
 			}
 			j.mu.Lock()
@@ -488,8 +488,8 @@ loop:
 			}
 			if err == nil {
 				if j.isCancelled() && i == len(units)-1 {
-					j.addMessage(Message{Severity: "warning", Line: u.Line, Text: "A stop was requested, but the server reports that this statement finished without an error. " +
-						"Check its result: functions such as SLEEP and BENCHMARK return early when they are stopped."})
+					j.addMessage(Message{Severity: "warning", Line: u.Line, Text: "Sudah diminta stop, tapi kata server perintah ini selesai tanpa error. " +
+						"Cek hasilnya: fungsi seperti SLEEP dan BENCHMARK selesai lebih cepat kalau dihentikan."})
 				}
 				continue
 			}
@@ -524,9 +524,9 @@ loop:
 		if err := s.refresh(pctx, c, ses, j); err != nil {
 			hadTx := ses.Tx != TxNone
 			s.dropSession(c, ses)
-			txt := "The session was lost after the query. Temporary tables, variables and settings of this tab are gone."
+			txt := "Sesi terputus setelah query. Tabel sementara, variabel, dan pengaturan di tab ini hilang."
 			if hadTx {
-				txt += " Its open transaction was rolled back by the server."
+				txt += " Transaksi yang masih terbuka sudah di-rollback server."
 			}
 			j.addMessage(Message{Severity: "warning", Text: txt})
 		}
@@ -561,27 +561,27 @@ func (s *Service) outcome(j *Job, c *connection.Conn, ses *session, info sqlscri
 		s.dropSession(c, ses)
 		if info.Class == sqlscript.Read || info.Class == sqlscript.Session {
 			if asked {
-				return Cancelled, domain.NewError(domain.CodeCancelled, "Cancelled by closing the connection. The next run opens a new session."), true
+				return Cancelled, domain.NewError(domain.CodeCancelled, "Dibatalkan dengan menutup koneksi. Kalau dijalankan lagi, sesi baru dibuka."), true
 			}
 			return Failed, e, true
 		}
-		u := domain.WrapError(domain.CodeUnknown, e, "The connection was lost while %s was running, so it is unknown whether it took effect. It was not repeated.", verb(info))
+		u := domain.WrapError(domain.CodeUnknown, e, "Koneksi terputus waktu %s lagi jalan, jadi belum pasti sudah berefek atau belum. Perintahnya tidak diulang.", verb(info))
 		if hadTx && info.Class != sqlscript.Transaction && info.Class != sqlscript.DDL {
-			u.Message += " The open transaction is normally rolled back by the server."
+			u.Message += " Transaksi yang terbuka biasanya di-rollback server."
 		}
-		u.Hint, u.Line, u.Batch = "Check the data before running it again.", e.Line, e.Batch
+		u.Hint, u.Line, u.Batch = "Cek datanya dulu sebelum menjalankan lagi.", e.Line, e.Batch
 		return UnknownOutcome, u, true
 	}
 	if asked || timedOut {
 		if e.Code != domain.CodeCancelled && e.Code != domain.CodeTimeout {
 			return Failed, e, false // a genuine error won the race
 		}
-		msg, code, st := "Cancelled: the server stopped the statement.", domain.CodeCancelled, Cancelled
+		msg, code, st := "Dibatalkan: server sudah menghentikan perintahnya.", domain.CodeCancelled, Cancelled
 		if timedOut {
-			msg, code, st = fmt.Sprintf("Stopped after the query timeout of %d seconds.", c.Profile.QueryTimeout), domain.CodeTimeout, Failed
+			msg, code, st = fmt.Sprintf("Dihentikan karena lewat batas waktu query %d detik.", c.Profile.QueryTimeout), domain.CodeTimeout, Failed
 		}
 		if i > 0 {
-			msg += fmt.Sprintf(" %d of %d statements had already run.", i, n)
+			msg += fmt.Sprintf(" %d dari %d perintah sudah terlanjur jalan.", i, n)
 		}
 		ne := domain.WrapError(code, e, "%s", msg)
 		ne.Line, ne.Batch = e.Line, e.Batch
@@ -592,7 +592,7 @@ func (s *Service) outcome(j *Job, c *connection.Conn, ses *session, info sqlscri
 
 func verb(i sqlscript.Info) string {
 	if i.Verb == "" {
-		return "the statement"
+		return "perintah itu"
 	}
 	return i.Verb
 }
@@ -639,7 +639,7 @@ func historySQL(units []unit) string {
 			b.WriteString(";\n")
 		}
 		if b.Len()+len(u.Text) > 64<<10 {
-			b.WriteString("-- (shortened)")
+			b.WriteString("-- (dipotong)")
 			break
 		}
 		b.WriteString(u.Text)
@@ -649,7 +649,7 @@ func historySQL(units []unit) string {
 
 func (s *Service) runPooled(j *Job, c *connection.Conn, q string, args []any) {
 	if !j.waitSlot(c) {
-		j.finish(Cancelled, domain.NewError(domain.CodeCancelled, "Cancelled"))
+		j.finish(Cancelled, domain.NewError(domain.CodeCancelled, "Dibatalkan"))
 		return
 	}
 	defer func() { <-c.Jobs }()
@@ -661,9 +661,9 @@ func (s *Service) runPooled(j *Job, c *connection.Conn, q string, args []any) {
 			j.mu.Lock()
 			timedOut := j.timedOut
 			j.mu.Unlock()
-			st, e = Cancelled, domain.NewError(domain.CodeCancelled, "Cancelled")
+			st, e = Cancelled, domain.NewError(domain.CodeCancelled, "Dibatalkan")
 			if timedOut {
-				st, e = Failed, domain.NewError(domain.CodeTimeout, "Stopped after the query timeout of %d seconds", c.Profile.QueryTimeout)
+				st, e = Failed, domain.NewError(domain.CodeTimeout, "Dihentikan karena lewat batas waktu query %d detik", c.Profile.QueryTimeout)
 			}
 		}
 		j.finish(st, e)
@@ -700,7 +700,7 @@ func (s *Service) Job(id string) (*Job, error) {
 	if j := s.jobs[id]; j != nil {
 		return j, nil
 	}
-	return nil, domain.NewError(domain.CodeConflict, "This result is no longer available")
+	return nil, domain.NewError(domain.CodeConflict, "Hasil ini sudah tidak tersedia")
 }
 
 // Cancel asks the server to stop. The job reports the real outcome later.

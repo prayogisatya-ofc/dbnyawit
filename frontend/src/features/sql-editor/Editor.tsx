@@ -61,7 +61,7 @@ export function Editor({ id, initial, engine, active }: { id: string; initial: s
         extensions: [
           lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), history(), indentOnInput(), bracketMatching(), closeBrackets(),
           highlightSelectionMatches(), search({ top: true }), autocompletion({ maxRenderedOptions: 60 }), syntaxHighlighting(colors), errorField,
-          EditorView.contentAttributes.of({ 'aria-label': 'SQL editor', spellcheck: 'false' }),
+          EditorView.contentAttributes.of({ 'aria-label': 'Editor SQL', spellcheck: 'false' }),
           // Mod-Enter belongs to "run", which the application handles.
           keymap.of([{ key: 'Mod-Enter', run: () => true }, { key: 'Shift-Mod-Enter', run: () => true }, ...closeBracketsKeymap, ...completionKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, indentWithTab]),
           lang.current.of(dialect(id, engine)), tabs.current.of([EditorState.tabSize.of(tabSize), indentUnit.of(' '.repeat(tabSize))]),

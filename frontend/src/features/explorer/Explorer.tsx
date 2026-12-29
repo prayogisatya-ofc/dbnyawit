@@ -1,3 +1,4 @@
+import { CONNECTION } from '../../app/words'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ChevronDown, ChevronRight, Database, Eye, Folder, FunctionSquare, Layers, LoaderCircle, Plus, Search, Server, Star, Table2, TriangleAlert, Workflow, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
@@ -15,7 +16,7 @@ interface Children { nodes?: Node[]; loading?: boolean; error?: AppError; stale?
 type Row = { node: Node; depth: number; leaf?: boolean; text?: undefined } | { text: string; tone: 'muted' | 'error'; depth: number; key: string; node?: undefined }
 
 const FAV = 'group:*favourites'
-const FOLDERS: [ObjectKind, string][] = [['table', 'Tables'], ['view', 'Views'], ['procedure', 'Procedures'], ['function', 'Functions']]
+const FOLDERS: [ObjectKind, string][] = [['table', 'Tabel'], ['view', 'View'], ['procedure', 'Procedure'], ['function', 'Function']]
 const ICON: Record<ObjectKind, LucideIcon> = { table: Table2, view: Eye, procedure: Workflow, function: FunctionSquare }
 
 const folders = (p: Profile, database: string, schema: string): Node[] =>
@@ -103,9 +104,9 @@ export function Explorer() {
       out.push({ node: n, depth, leaf: n.kind === 'object' })
       const c = kids[n.key]
       if (n.kind === 'object' || !(q ? c?.nodes : open[n.key])) return
-      if (c?.error) out.push({ key: n.key + '!', text: (c.stale ? 'Showing older data: ' : '') + c.error.message, tone: 'error', depth: depth + 1 })
-      if (c?.loading && !c.nodes) out.push({ key: n.key + '…', text: 'Loading…', tone: 'muted', depth: depth + 1 })
-      if (c?.nodes?.length === 0 && !c.error) out.push({ key: n.key + '0', text: 'Empty', tone: 'muted', depth: depth + 1 })
+      if (c?.error) out.push({ key: n.key + '!', text: (c.stale ? 'Ini data lama: ' : '') + c.error.message, tone: 'error', depth: depth + 1 })
+      if (c?.loading && !c.nodes) out.push({ key: n.key + '…', text: 'Memuat…', tone: 'muted', depth: depth + 1 })
+      if (c?.nodes?.length === 0 && !c.error) out.push({ key: n.key + '0', text: 'Kosong', tone: 'muted', depth: depth + 1 })
       c?.nodes?.forEach((x) => add(x, depth + 1, inHit || (own && n.kind !== 'profile')))
     }
     const marks = favorites.flatMap((m, i): Node[] => {
@@ -113,7 +114,7 @@ export function Explorer() {
       return p && m.ref.name.toLowerCase().includes(q) ? [{ key: `${FAV}/${i}`, label: m.ref.name, icon: ICON[m.ref.kind], kind: 'object', profile: p, ref: m.ref, title: `${p.name}: ${[m.ref.database, m.ref.schema, m.ref.name].filter(Boolean).join('.')}` }] : []
     })
     if (marks.length) {
-      out.push({ node: { key: FAV, label: 'Favourites', icon: Star, kind: 'group' }, depth: 0 })
+      out.push({ node: { key: FAV, label: 'Favorit', icon: Star, kind: 'group' }, depth: 0 })
       if (open[FAV] !== false) marks.forEach((node) => out.push({ node, depth: 1, leaf: true }))
     }
     const groups = [...new Set(profiles.map((p) => p.group))].sort()
@@ -144,30 +145,30 @@ export function Explorer() {
     if (n.ref) {
       const ref = n.ref, data = ref.kind === 'table' || ref.kind === 'view'
       return [
-        ...(data ? [{ label: 'Open data', run: () => openTable(p.id, ref) }, { label: 'Structure', run: () => openTable(p.id, ref, 'structure') }] : []),
-        { label: 'Show definition', run: () => openTable(p.id, ref, 'ddl') },
-        ...(data ? [{ label: 'Generate SELECT', run: () => generate(p.id, ref, 'select') }] : []),
-        ...(ref.kind === 'table' ? (['insert', 'update', 'delete'] as const).map((v) => ({ label: `Generate ${v.toUpperCase()}`, run: () => generate(p.id, ref, v) })) : []),
-        null, { label: favorites.some((m) => sameMark(m, { profileId: p.id, ref })) ? 'Remove from favourites' : 'Add to favourites', run: () => toggleFavorite({ profileId: p.id, ref }) },
-        { label: 'Copy name', run: () => copy(ref.name, 'Name') },
-        ...(ref.kind === 'table' ? [null, { label: 'Import data…', run: () => importInto(p.id, ref) }, { label: 'Rename table…', run: design('rename-table', ref) }, { label: 'Empty table…', danger: true, run: design('truncate-table', ref) }, { label: 'Drop table…', danger: true, run: design('drop-table', ref) }] : []),
+        ...(data ? [{ label: 'Buka data', run: () => openTable(p.id, ref) }, { label: 'Struktur', run: () => openTable(p.id, ref, 'structure') }] : []),
+        { label: 'Lihat definisi', run: () => openTable(p.id, ref, 'ddl') },
+        ...(data ? [{ label: 'Buatkan SELECT', run: () => generate(p.id, ref, 'select') }] : []),
+        ...(ref.kind === 'table' ? (['insert', 'update', 'delete'] as const).map((v) => ({ label: `Buatkan ${v.toUpperCase()}`, run: () => generate(p.id, ref, v) })) : []),
+        null, { label: favorites.some((m) => sameMark(m, { profileId: p.id, ref })) ? 'Hapus dari favorit' : 'Jadikan favorit', run: () => toggleFavorite({ profileId: p.id, ref }) },
+        { label: 'Salin nama', run: () => copy(ref.name, 'Nama') },
+        ...(ref.kind === 'table' ? [null, { label: 'Import data…', run: () => importInto(p.id, ref) }, { label: 'Ganti nama tabel…', run: design('rename-table', ref) }, { label: 'Kosongkan tabel…', danger: true, run: design('truncate-table', ref) }, { label: 'Hapus tabel…', danger: true, run: design('drop-table', ref) }] : []),
       ]
     }
-    const refresh = { label: 'Refresh', hint: 'F5', disabled: !live, why: 'Not connected', run: () => void load(n, true).then(() => setOpen((o) => ({ ...o, [n.key]: true }))) }
+    const refresh = { label: 'Refresh', hint: 'F5', disabled: !live, why: 'Belum tersambung', run: () => void load(n, true).then(() => setOpen((o) => ({ ...o, [n.key]: true }))) }
     if (n.kind !== 'profile') return [
-      ...(n.kind === 'database' ? [{ label: 'New SQL tab here', run: () => void newSql({ profileId: p.id, database: n.database }) }] : []), refresh,
-      ...(n.kind === 'database' || n.kind === 'schema' ? [null, { label: 'Copy name', run: () => copy(n.label, 'Name') }] : []),
+      ...(n.kind === 'database' ? [{ label: 'Tab SQL baru di sini', run: () => void newSql({ profileId: p.id, database: n.database }) }] : []), refresh,
+      ...(n.kind === 'database' || n.kind === 'schema' ? [null, { label: 'Salin nama', run: () => copy(n.label, 'Nama') }] : []),
       ...(n.kind === 'schema' || (n.kind === 'database' && !c?.info?.capabilities.schemas) ? [{ label: 'Diagram…', run: () => openTool({ kind: 'diagram', profileId: p.id, database: n.database!, schema: n.schema ?? '' }) }] : []),
-      ...(n.objects === 'table' ? [{ label: 'New table…', run: design('create-table') }] : []),
-      ...(n.kind === 'database' && c?.info?.capabilities.schemas ? [{ label: 'New schema…', run: design('create-schema') }] : []),
-      ...(n.kind === 'database' || n.kind === 'schema' ? [{ label: `Drop ${n.kind}…`, danger: true, run: () => set({ designing: { profileId: p.id, kind: n.kind === 'database' ? 'drop-database' : 'drop-schema', name: n.label, ref: { database: n.database!, schema: '', name: '', kind: 'table' } } }) }] : []),
+      ...(n.objects === 'table' ? [{ label: 'Tabel baru…', run: design('create-table') }] : []),
+      ...(n.kind === 'database' && c?.info?.capabilities.schemas ? [{ label: 'Schema baru…', run: design('create-schema') }] : []),
+      ...(n.kind === 'database' || n.kind === 'schema' ? [{ label: `Hapus ${n.kind}…`, danger: true, run: () => set({ designing: { profileId: p.id, kind: n.kind === 'database' ? 'drop-database' : 'drop-schema', name: n.label, ref: { database: n.database!, schema: '', name: '', kind: 'table' } } }) }] : []),
     ]
     return [
-      live ? { label: 'Disconnect', run: () => void disconnect(p.id).catch(showError) } : { label: 'Connect', disabled: c?.status === 'connecting', run: () => void toggle(n, true) },
-      ...(live ? [{ label: 'Reconnect', run: () => void disconnect(p.id).then((ok) => (ok ? toggle(n, true) : undefined)).catch(showError) }] : []),
-      { label: 'New SQL tab', run: () => void newSql({ profileId: p.id, database: c?.info?.database ?? p.database }) }, { label: 'New database…', disabled: !live, why: 'Not connected', run: design('create-database') }, { label: 'Server sessions…', disabled: !live, why: 'Not connected', run: () => openTool({ kind: 'sessions', profileId: p.id }) }, refresh,
-      ...(live && p.readOnly ? [null, c.readOnly ? { label: 'Unlock writes…', danger: true, run: () => void unlockWrites(p.id) } : { label: 'Lock writes', run: () => lockWrites(p.id) }] : []),
-      null, { label: 'Edit…', run: () => set({ editing: p }) }, { label: 'Duplicate', run: () => duplicateProfile(p.id) }, { label: 'Delete…', danger: true, run: () => deleteProfile(p) },
+      live ? { label: 'Putuskan', run: () => void disconnect(p.id).catch(showError) } : { label: 'Sambungkan', disabled: c?.status === 'connecting', run: () => void toggle(n, true) },
+      ...(live ? [{ label: 'Sambungkan ulang', run: () => void disconnect(p.id).then((ok) => (ok ? toggle(n, true) : undefined)).catch(showError) }] : []),
+      { label: 'Tab SQL baru', run: () => void newSql({ profileId: p.id, database: c?.info?.database ?? p.database }) }, { label: 'Database baru…', disabled: !live, why: 'Belum tersambung', run: design('create-database') }, { label: 'Sesi server…', disabled: !live, why: 'Belum tersambung', run: () => openTool({ kind: 'sessions', profileId: p.id }) }, refresh,
+      ...(live && p.readOnly ? [null, c.readOnly ? { label: 'Buka kunci…', danger: true, run: () => void unlockWrites(p.id) } : { label: 'Kunci lagi', run: () => lockWrites(p.id) }] : []),
+      null, { label: 'Ubah…', run: () => set({ editing: p }) }, { label: 'Gandakan', run: () => duplicateProfile(p.id) }, { label: 'Hapus…', danger: true, run: () => deleteProfile(p) },
     ]
   }
 
@@ -193,14 +194,14 @@ export function Explorer() {
   }
 
   return (
-    <nav className="flex flex-col h-full bg-panel" aria-label="Database explorer">
+    <nav className="flex flex-col h-full bg-panel" aria-label="Penjelajah database">
       <div className="flex items-center gap-1 h-10 px-2 border-b border-line shrink-0">
         <div className="relative flex-1"><Search size={13} className="absolute left-2 top-[7px] text-muted" aria-hidden />
-          <input className="field pl-7" aria-label="Search loaded objects" placeholder="Search loaded objects" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setFilter('')} /></div>
-        <button className="tool px-1.5" title="New connection" aria-label="New connection" onClick={() => set({ editing: {} })}><Plus size={16} /></button>
+          <input className="field pl-7" aria-label="Cari objek yang sudah dimuat" placeholder="Cari objek yang sudah dimuat" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setFilter('')} /></div>
+        <button className="tool px-1.5" title="Koneksi baru" aria-label="Koneksi baru" onClick={() => set({ editing: {} })}><Plus size={16} /></button>
       </div>
-      <div ref={box} role="tree" tabIndex={0} aria-label="Connections" className="flex-1 overflow-auto min-h-0 outline-none" onKeyDown={onKey}>
-        {profiles.length === 0 && <div className="p-4 text-muted">No connections yet.<button className="btn mt-3 text-fg" onClick={() => set({ editing: {} })}><Plus size={14} />New connection</button></div>}
+      <div ref={box} role="tree" tabIndex={0} aria-label="Koneksi" className="flex-1 overflow-auto min-h-0 outline-none" onKeyDown={onKey}>
+        {profiles.length === 0 && <div className="p-4 text-muted">Belum ada koneksi.<button className="btn mt-3 text-fg" onClick={() => set({ editing: {} })}><Plus size={14} />Koneksi baru</button></div>}
         <div className="relative" style={{ height: virt.getTotalSize() }}>
           {virt.getVirtualItems().map((v) => {
             const r = rows[v.index]!, pad = 6 + r.depth * 14
@@ -213,14 +214,14 @@ export function Explorer() {
                 onClick={() => setCur(n.key)} onDoubleClick={() => activate(n)}
                 onContextMenu={(e) => { e.preventDefault(); setCur(n.key); const m = menuFor(n); if (m.length) showMenu(e.clientX, e.clientY, m) }}>
                 {r.leaf ? <span className="w-4 shrink-0" /> : (
-                  <button className="w-4 h-6 grid place-items-center shrink-0 text-muted" tabIndex={-1} aria-label={isOpen ? 'Collapse' : 'Expand'} onDoubleClick={(e) => e.stopPropagation()} onClick={() => void toggle(n, !isOpen)}>
+                  <button className="w-4 h-6 grid place-items-center shrink-0 text-muted" tabIndex={-1} aria-label={isOpen ? 'Lipat' : 'Buka'} onDoubleClick={(e) => e.stopPropagation()} onClick={() => void toggle(n, !isOpen)}>
                     {kids[n.key]?.loading || c?.status === 'connecting' ? <LoaderCircle size={12} className="animate-spin" /> : isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</button>)}
                 <Icon size={14} className="shrink-0 text-muted" style={n.profile?.color && n.kind === 'profile' ? { color: n.profile.color } : undefined} aria-hidden />
                 <span className="truncate">{n.label}</span>
                 {n.kind === 'profile' && <><span className="flex-1" />
                   {n.profile!.environment === 'production' && <span className="badge h-4 border-danger text-danger" style={{ fontSize: 10 }}>{envLabel(n.profile!)}</span>}
                   {c?.status === 'error' && <TriangleAlert size={12} className="text-danger shrink-0" aria-label={c.error?.message} />}
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${DOT[c?.status ?? 'disconnected']}`} role="img" aria-label={c?.status ?? 'disconnected'} title={c?.status ?? 'disconnected'} /></>}
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${DOT[c?.status ?? 'disconnected']}`} role="img" aria-label={CONNECTION[c?.status ?? 'disconnected']} title={CONNECTION[c?.status ?? 'disconnected']} /></>}
               </div>
             )
           })}

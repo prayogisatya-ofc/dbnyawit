@@ -1,3 +1,8 @@
+// SQL Server signs its own certificate at each start, at times with a negative
+// serial number. Go refuses to read those; every other check stays.
+//
+//go:debug x509negativeserial=1
+
 // DBNyawit is a lightweight desktop client for MySQL, MariaDB and SQL Server.
 package main
 
@@ -60,7 +65,7 @@ func run() error {
 	return wails.Run(&options.App{
 		Title: app.Name, Width: size.WindowWidth, Height: size.WindowHeight, MinWidth: 1024, MinHeight: 700, WindowStartState: state,
 		AssetServer:      &assetserver.Options{Assets: assets},
-		BackgroundColour: &options.RGBA{R: 17, G: 19, B: 24, A: 255},
+		BackgroundColour: &options.RGBA{R: 15, G: 21, B: 19, A: 255},
 		LogLevel:         logger.ERROR, LogLevelProduction: logger.ERROR,
 		OnStartup:      func(ctx context.Context) { h.set(ctx) },
 		OnBeforeClose:  func(context.Context) bool { return a.BeforeClose() },

@@ -1,3 +1,5 @@
+//go:debug x509negativeserial=1
+
 package integration
 
 import (
@@ -142,7 +144,7 @@ func TestScriptsAndContext(t *testing.T) {
 			t.Errorf("stop on error: %+v %+v", s, s.Error)
 		}
 		s = r.ok("a", "INSERT INTO scr VALUES (10),(11),(12)")
-		if len(s.Messages) != 1 || s.Messages[0].Text != "3 rows affected" {
+		if len(s.Messages) != 1 || s.Messages[0].Text != "3 baris kena" {
 			t.Errorf("affected rows: %+v", s.Messages)
 		}
 		s = r.run("a", "SELECT 1"+sep+"\n\nSELECT *\nFROM no_such_table")
@@ -383,7 +385,7 @@ func TestResultCapsAndRelease(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := r.wait(res.Job.ID)
-		if s.State != execution.Completed || s.Results[0].RowCount != 50 || s.Results[0].Truncated != "row limit" {
+		if s.State != execution.Completed || s.Results[0].RowCount != 50 || s.Results[0].Truncated != "batas baris" {
 			t.Errorf("cap: %+v", s.Results)
 		}
 		q.SQL = "SELECT * FROM seed WHERE id <= 50"
@@ -397,7 +399,7 @@ func TestResultCapsAndRelease(t *testing.T) {
 		}
 		// Memory limit: 60 rows of 1 MB.
 		s = r.ok("a", r.pick("SELECT TOP 60 REPLICATE(CONVERT(varchar(max),'x'), 1000000) v FROM seed", "SELECT REPEAT('x', 1000000) v FROM seed LIMIT 60"))
-		if s.Results[0].Truncated != "memory limit" || s.Results[0].RowCount > 33 {
+		if s.Results[0].Truncated != "batas memori" || s.Results[0].RowCount > 33 {
 			t.Errorf("memory cap: %+v", s.Results)
 		}
 		r.exec.Release(s.ID)

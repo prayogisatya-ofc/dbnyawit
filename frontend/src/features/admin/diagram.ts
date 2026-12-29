@@ -62,14 +62,14 @@ export function layout(tables: Structure[]): Layout {
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
-export const COLORS = { bg: '#ffffff', fg: '#17202a', muted: '#5d6875', line: '#c9d0d8', head: '#eef1f4', accent: '#2563eb' }
+export const COLORS = { bg: '#ffffff', fg: '#17202a', muted: '#5d6875', line: '#c9d0d8', head: '#eef1f4', accent: '#0b5a3e' }
 
 /** A stand-alone picture; every name is escaped. */
 export function toSvg(l: Layout, c = COLORS): string {
   const p = 20
   const box = (b: Box) => `<g transform="translate(${b.x},${b.y})"><rect width="${W}" height="${b.h}" rx="4" fill="${c.bg}" stroke="${c.line}"/><path d="M0,${HEAD}H${W}" stroke="${c.line}"/><text x="10" y="17" font-weight="600" fill="${c.fg}">${esc(cut(b.name, 30))}</text>${
     b.lines.map((k, i) => `<text x="10" y="${HEAD + i * ROW + 14}" fill="${c.fg}">${esc(cut(k.name, 20))}</text><text x="${W - 10}" y="${HEAD + i * ROW + 14}" text-anchor="end" fill="${k.mark ? c.accent : c.muted}">${esc(k.mark || cut(k.type, 14))}</text>`).join('')}${
-    b.more ? `<text x="10" y="${HEAD + b.lines.length * ROW + 14}" fill="${c.muted}">${b.more} more columns</text>` : ''}</g>`
+    b.more ? `<text x="10" y="${HEAD + b.lines.length * ROW + 14}" fill="${c.muted}">${b.more} kolom lagi</text>` : ''}</g>`
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-p} ${-p} ${l.width + 2 * p} ${l.height + 2 * p}" width="${l.width + 2 * p}" height="${l.height + 2 * p}" font-family="Inter, Segoe UI, sans-serif" font-size="12"><rect x="${-p}" y="${-p}" width="100%" height="100%" fill="${c.bg}"/>${
     l.edges.map((e) => `<path d="${e.path}" fill="none" stroke="${c.accent}" stroke-width="1.3"><title>${esc(e.label)}</title></path>`).join('')}${l.boxes.map(box).join('')}</svg>`
 }

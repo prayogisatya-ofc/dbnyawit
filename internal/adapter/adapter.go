@@ -140,11 +140,11 @@ func TLSConfig(p domain.Profile) (*tls.Config, error) {
 	if p.TLSCAFile != "" {
 		pem, err := os.ReadFile(p.TLSCAFile)
 		if err != nil {
-			return nil, domain.WrapError(domain.CodeTLS, err, "Cannot read the CA certificate file")
+			return nil, domain.WrapError(domain.CodeTLS, err, "File sertifikat CA tidak bisa dibaca")
 		}
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(pem) {
-			return nil, domain.NewError(domain.CodeTLS, "The CA file does not contain a PEM certificate")
+			return nil, domain.NewError(domain.CodeTLS, "File CA itu tidak berisi sertifikat PEM")
 		}
 		c.RootCAs = pool
 	}
@@ -166,27 +166,27 @@ func MapCommon(err error) *domain.Error {
 	msg := err.Error()
 	switch {
 	case errors.Is(err, context.Canceled):
-		return domain.WrapError(domain.CodeCancelled, err, "Cancelled")
+		return domain.WrapError(domain.CodeCancelled, err, "Dibatalkan")
 	case errors.Is(err, context.DeadlineExceeded):
-		return domain.WrapError(domain.CodeTimeout, err, "The operation timed out")
+		return domain.WrapError(domain.CodeTimeout, err, "Kelamaan, jadi dihentikan")
 	case errors.As(err, &unk) || strings.Contains(msg, "signed by unknown authority"):
-		e := domain.WrapError(domain.CodeTLS, err, "The server certificate is not signed by a trusted authority")
-		e.Hint = "Select the CA certificate that signed it in the SSL/TLS tab."
+		e := domain.WrapError(domain.CodeTLS, err, "Sertifikat server tidak ditandatangani otoritas yang dipercaya")
+		e.Hint = "Pilih sertifikat CA yang menandatanganinya di tab SSL/TLS."
 		return e
 	case errors.As(err, &host) || strings.Contains(msg, "certificate is valid for") || strings.Contains(msg, "certificate is not valid for any names"):
-		e := domain.WrapError(domain.CodeTLS, err, "The server certificate does not match the host name")
-		e.Hint = "Set the server name from the certificate in the SSL/TLS tab."
+		e := domain.WrapError(domain.CodeTLS, err, "Sertifikat server tidak cocok dengan nama host")
+		e.Hint = "Isi nama server sesuai sertifikatnya di tab SSL/TLS."
 		return e
 	case errors.As(err, &inv) || strings.Contains(msg, "x509:"):
-		return domain.WrapError(domain.CodeTLS, err, "The server certificate is invalid: %s", tail(msg, "x509: "))
+		return domain.WrapError(domain.CodeTLS, err, "Sertifikat server tidak valid: %s", tail(msg, "x509: "))
 	case strings.Contains(msg, "tls: ") || strings.Contains(msg, "TLS Handshake failed"):
-		e := domain.WrapError(domain.CodeTLS, err, "TLS negotiation failed: %s", tail(msg, "tls: "))
-		e.Hint = "Updating the server is the safest fix. If that is not possible, choose a compatibility level for this profile in the SSL/TLS tab."
+		e := domain.WrapError(domain.CodeTLS, err, "Negosiasi TLS gagal: %s", tail(msg, "tls: "))
+		e.Hint = "Paling aman, update servernya. Kalau tidak bisa, pilih tingkat kompatibilitas untuk profil ini di tab SSL/TLS."
 		return e
 	case errors.As(err, &ne) && ne.Timeout():
-		return domain.WrapError(domain.CodeTimeout, err, "The server did not respond in time")
+		return domain.WrapError(domain.CodeTimeout, err, "Server tidak menjawab tepat waktu")
 	case errors.As(err, &ne):
-		return domain.WrapError(domain.CodeNetwork, err, "Cannot reach the server: %s", tail(msg, ": "))
+		return domain.WrapError(domain.CodeNetwork, err, "Server tidak bisa dihubungi: %s", tail(msg, ": "))
 	}
 	return nil
 }
@@ -291,11 +291,11 @@ func FormatTime(t time.Time, layout string, trim bool) string {
 func ParseHex(s string) ([]byte, error) {
 	h, ok := strings.CutPrefix(strings.ToLower(strings.TrimSpace(s)), "0x")
 	if !ok {
-		return nil, domain.NewError(domain.CodeValidation, "Binary values must be written as 0x followed by hex digits")
+		return nil, domain.NewError(domain.CodeValidation, "Nilai biner harus ditulis 0x lalu digit heksa")
 	}
 	b, err := hex.DecodeString(h)
 	if err != nil {
-		return nil, domain.NewError(domain.CodeValidation, "Invalid hexadecimal value")
+		return nil, domain.NewError(domain.CodeValidation, "Nilai heksadesimal tidak valid")
 	}
 	return b, nil
 }
@@ -303,10 +303,10 @@ func ParseHex(s string) ([]byte, error) {
 // CheckIdentifier rejects names no engine accepts.
 func CheckIdentifier(part string, maxLen int) error {
 	if part == "" {
-		return domain.NewError(domain.CodeValidation, "An identifier is empty")
+		return domain.NewError(domain.CodeValidation, "Ada nama yang kosong")
 	}
 	if !utf8.ValidString(part) || strings.ContainsRune(part, 0) || utf8.RuneCountInString(part) > maxLen {
-		return domain.NewError(domain.CodeValidation, "Invalid identifier")
+		return domain.NewError(domain.CodeValidation, "Nama tidak valid")
 	}
 	return nil
 }
@@ -334,7 +334,7 @@ func ValidateNumber(kind domain.Kind, text string) error {
 		ok = ok && digits > 0 && dot <= 1
 	}
 	if !ok {
-		return domain.NewError(domain.CodeValidation, "%q is not a valid %s value", text, kind)
+		return domain.NewError(domain.CodeValidation, "%q bukan nilai %s yang valid", text, kind)
 	}
 	return nil
 }
@@ -359,5 +359,5 @@ func Strings(ctx context.Context, db *sql.DB, q string, args ...any) ([]string, 
 
 // Placeholder errors shared by adapters.
 func Unsupported(what string) error {
-	return domain.NewError(domain.CodeUnsupported, "%s", fmt.Sprintf("%s is not supported by this server", what))
+	return domain.NewError(domain.CodeUnsupported, "%s", fmt.Sprintf("%s tidak didukung server ini", what))
 }

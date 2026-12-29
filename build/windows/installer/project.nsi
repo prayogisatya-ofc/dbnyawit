@@ -32,6 +32,9 @@ Unicode true
 ####
 ## Include the wails tools
 ####
+!define WAILS_WIN10_REQUIRED "DBNyawit cuma jalan di Windows 10 (Server 2016) ke atas."
+!define WAILS_ARCHITECTURE_NOT_SUPPORTED "DBNyawit tidak bisa dipasang di arsitektur Windows ini. Yang didukung: ${ARCH}"
+!define WAILS_INSTALL_WEBVIEW_DETAILPRINT "Memasang WebView2 Runtime"
 !include "wails_tools.nsh"
 
 # The version information for this two must consist of 4 parts
@@ -64,7 +67,7 @@ ManifestDPIAware true
 
 !insertmacro MUI_UNPAGE_INSTFILES # Uinstalling page
 
-!insertmacro MUI_LANGUAGE "English" # Set the Language of the installer
+!insertmacro MUI_LANGUAGE "Indonesian" # Set the Language of the installer
 
 ## The following two statements can be used to sign the installer and the uninstaller. The path to the binaries are provided in %1
 #!uninstfinalize 'signtool --file "%1"'

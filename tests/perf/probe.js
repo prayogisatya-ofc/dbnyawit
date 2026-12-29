@@ -36,7 +36,7 @@
     for (let i = 0; i < 15; i++) {
       await run('SELECT ' + i + ' AS n, id, kind FROM nyawit_big.events LIMIT 200')
       const t = performance.now(); key('Enter')
-      await until(() => /Completed/.test(status()) && [...document.querySelectorAll('[role=gridcell]')].some((c) => c.textContent === String(i) && c.id.endsWith('-0-0')))
+      await until(() => /Selesai/.test(status()) && [...document.querySelectorAll('[role=gridcell]')].some((c) => c.textContent === String(i) && c.id.endsWith('-0-0')))
       const total = (await painted()) - t, m = /([\d.]+) ms/.exec(status())
       first.push(total - (m ? +m[1] : 0)); await wait(40)
     }
@@ -59,15 +59,15 @@
     await run('SELECT SUM(SQRT(a.id * b.id)) FROM nyawit_big.events a, nyawit_big.events b'); key('Enter')
     await until(() => /Running/.test(status())); await wait(400)
     let t = performance.now(); key('Backspace', { shiftKey: true })
-    await until(() => document.body.innerText.includes('Stop requested') || /Cancelled/.test(status())); out.cancelAcknowledgedMs = Math.round(await painted() - t)
-    await until(() => /Cancelled/.test(status())); out.cancelFinishedMs = Math.round(await painted() - t)
+    await until(() => document.body.innerText.includes('Sudah diminta stop') || /Dibatalkan/.test(status())); out.cancelAcknowledgedMs = Math.round(await painted() - t)
+    await until(() => /Dibatalkan/.test(status())); out.cancelFinishedMs = Math.round(await painted() - t)
 
     const node = (n) => [...document.querySelectorAll('[role=treeitem]')].find((x) => x.textContent === n || x.textContent.startsWith(n))
     const flip = (n) => node(n).querySelector('button').click()
-    flip('Perf'); await until(() => node('nyawit_big')); flip('nyawit_big'); await until(() => node('Tables'))
-    t = performance.now(); flip('Tables'); await until(() => node('t00000')); out.expand1000TablesUncachedMs = Math.round(await painted() - t)
+    flip('Perf'); await until(() => node('nyawit_big')); flip('nyawit_big'); await until(() => node('Tabel'))
+    t = performance.now(); flip('Tabel'); await until(() => node('t00000')); out.expand1000TablesUncachedMs = Math.round(await painted() - t)
     const cached = []
-    for (let i = 0; i < 20; i++) { flip('Tables'); await until(() => !node('t00000')); await wait(20); const a = performance.now(); flip('Tables'); await until(() => node('t00000')); cached.push(await painted() - a) }
+    for (let i = 0; i < 20; i++) { flip('Tabel'); await until(() => !node('t00000')); await wait(20); const a = performance.now(); flip('Tabel'); await until(() => node('t00000')); cached.push(await painted() - a) }
     out.expand1000TablesCachedMs = sum(cached)
     await send(out)
   } catch (e) { await send({ error: String(e), status: status() }) }

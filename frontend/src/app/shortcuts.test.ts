@@ -14,9 +14,9 @@ describe('shortcuts', () => {
     for (const a of Object.keys(ACTIONS) as Action[]) expect(conflict(a, keysOf(a, {}), {})).toBe('')
   })
   it('refuses typing keys, reserved keys and duplicates', () => {
-    expect(conflict('run', 'A', {})).toMatch(/Use Ctrl/)
-    expect(conflict('run', 'Ctrl+C', {})).toMatch(/needed elsewhere/)
-    expect(conflict('run', 'Ctrl+S', {})).toMatch(/already means: Save/)
+    expect(conflict('run', 'A', {})).toMatch(/Pakai Ctrl/)
+    expect(conflict('run', 'Ctrl+C', {})).toMatch(/hal lain/)
+    expect(conflict('run', 'Ctrl+S', {})).toMatch(/sudah dipakai buat: Simpan/)
     expect(conflict('run', 'Ctrl+S', { save: 'Ctrl+Alt+S' })).toBe('')
   })
 })

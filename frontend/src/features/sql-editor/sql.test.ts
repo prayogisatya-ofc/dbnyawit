@@ -11,9 +11,9 @@ describe('formatter', () => {
     expect(r.split('\n').length).toBeGreaterThan(4)
     expect(essence(r, 'mysql')).toBe(essence(src, 'mysql'))
   })
-  it('keeps GO lines and never makes new ones', async () => {
+  it('keeps baris GOs and never makes new ones', async () => {
     expect(await formatSql('select 1\nGO\nselect [a  b] from t\ngo 2', 'sqlserver', 4)).toMatch(/1\nGO\n[\s\S]*\[a {2}b\][\s\S]*\ngo 2$/)
-    await expect(formatSql('select go from t', 'sqlserver', 4)).rejects.toThrow(/GO line/)
+    await expect(formatSql('select go from t', 'sqlserver', 4)).rejects.toThrow(/baris GO/)
   })
   it('refuses what it cannot parse', async () => {
     await expect(formatSql("select 'open", 'mysql', 2)).rejects.toThrow()

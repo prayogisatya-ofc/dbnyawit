@@ -1,6 +1,6 @@
 # Requirement checklist
 
-Every requirement of the PRD with its state in 1.0.0-rc.1. All tests ran on Linux. 84 are tested, 3 are partial and 4 are not built, 3 of those because the PRD places them after 1.0.
+Every requirement of the PRD with its state in 1.0.0-rc.2. All tests ran on Linux. 84 are tested, 3 are partial and 4 are not built, 3 of those because the PRD places them after 1.0.
 
 | ID | State | Evidence and limits |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ Every requirement of the PRD with its state in 1.0.0-rc.1. All tests ran on Linu
 | WSP-05 | Tested | Restart test |
 | WSP-06 | Tested | Browser tests |
 | WSP-07 | Tested | Browser tests. The guide is part of the application |
-| WSP-08 | **Not built** | No translation keys; the interface is English |
+| WSP-08 | **Not built** | The interface is Indonesian only, by request of the owner; there is no language switch |
 
 ## Acceptance cases
 

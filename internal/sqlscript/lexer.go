@@ -91,7 +91,7 @@ func (l *lexer) next() (token, bool) {
 		}
 		n = commentEnd(rest, !my)
 		if n < 0 {
-			t.kind, t.what, n = tBad, "comment", len(rest)
+			t.kind, t.what, n = tBad, "komentar", len(rest)
 		}
 	case c == '\'' || c == '"' || (my && c == '`') || (!my && c == '['):
 		t.kind = tIdent
@@ -104,7 +104,7 @@ func (l *lexer) next() (token, bool) {
 		}
 		n = quoteEnd(rest, closer, my && c != '`')
 		if n < 0 {
-			t.what = "quoted text"
+			t.what = "teks dalam tanda kutip"
 			t.kind, n = tBad, len(rest)
 		}
 	default:

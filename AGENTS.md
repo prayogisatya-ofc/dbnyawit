@@ -27,3 +27,7 @@ PRD.md decides scope. Library versions may differ from it (docs/decisions/0001).
 - `DBN_INTEGRATION=1 go test -race ./tests/integration` when database code changed
 - `scripts/e2e.sh` when the interface changed. Always use the script: the tests change the seeded data, and it seeds again first.
 - Update docs/requirements.md and CHANGELOG.md. Write "Tested" only for what ran.
+
+## Texts
+
+Everything a user reads is informal Indonesian ("kamu"), see `docs/decisions/0007-indonesian-interface.md`. Never compare the text of a message in code; use codes and state names.

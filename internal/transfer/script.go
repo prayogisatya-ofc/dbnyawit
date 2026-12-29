@@ -44,7 +44,7 @@ func blocked(c *connection.Conn, u sqlscript.Unit, i sqlscript.Info) error {
 	if !c.ReadOnly() || i.AllowedReadOnly() {
 		return nil
 	}
-	e := domain.NewError(domain.CodeReadOnly, "%s is read-only and the statement at line %d is not proven to only read data", c.Profile.Name, u.Line)
+	e := domain.NewError(domain.CodeReadOnly, "%s hanya baca, dan perintah di baris %d belum terbukti cuma membaca data", c.Profile.Name, u.Line)
 	e.Line = u.Line
 	return e
 }
@@ -92,7 +92,7 @@ func (s *Service) ScanScript(c *connection.Conn, x Script) (Status, error) {
 			t.tick()
 		}
 		if r.Units == 0 {
-			return domain.NewError(domain.CodeValidation, "The file contains no statements")
+			return domain.NewError(domain.CodeValidation, "File ini tidak berisi perintah")
 		}
 		r.Token = scriptToken(c, x, f)
 		s.mu.Lock()
@@ -115,7 +115,7 @@ func (s *Service) RunScript(c *connection.Conn, x Script, token string) (Status,
 	s.mu.Unlock()
 	if !ok {
 		_ = f.Close()
-		return Status{}, domain.NewError(domain.CodeConfirm, "The file or the choices changed since the check. Check the file again.")
+		return Status{}, domain.NewError(domain.CodeConfirm, "File atau pilihannya berubah sejak dicek. Cek lagi filenya.")
 	}
 	return s.start(Status{Kind: "script", ProfileID: c.Profile.ID, Path: x.Path, Source: c.Profile.Name, Total: f.Size}, func(t task) error {
 		defer f.Close()
@@ -172,13 +172,13 @@ func runScript(t task, c *connection.Conn, x Script, f *sqlfile.Reader) error {
 	open := false
 	done := func() string {
 		if t.st.Rows == 0 {
-			return "No statement was completed before it."
+			return "Belum ada perintah yang selesai sebelum itu."
 		}
-		return fmt.Sprintf("%d statements before it were executed and are not undone.", t.st.Rows)
+		return fmt.Sprintf("%d perintah sebelumnya sudah dijalankan dan tidak dikembalikan.", t.st.Rows)
 	}
 	for {
 		if t.ctx.Err() != nil {
-			t.st.Notes = append(t.st.Notes, fmt.Sprintf("Stopped after %d statements. Their changes stay unless the script's own transaction was open.", t.st.Rows))
+			t.st.Notes = append(t.st.Notes, fmt.Sprintf("Berhenti setelah %d perintah. Perubahannya tetap ada, kecuali skripnya sendiri membuka transaksi.", t.st.Rows))
 			return t.ctx.Err()
 		}
 		u, err := st.Next()
@@ -213,14 +213,14 @@ func runScript(t task, c *connection.Conn, x Script, f *sqlfile.Reader) error {
 				break
 			}
 			if !certain(&e) {
-				e.Code, e.Message = domain.CodeUnknown, fmt.Sprintf("Connection lost at line %d. The statement may or may not have run: %s", line, e.Message)
+				e.Code, e.Message = domain.CodeUnknown, fmt.Sprintf("Koneksi terputus di baris %d. Perintahnya bisa jadi sudah jalan, bisa jadi belum: %s", line, e.Message)
 				e.Hint = done()
 				return &e
 			}
 			t.st.Failed++
 			t.st.problem(line, e.Message)
 			if !x.Continue {
-				e.Message, e.Hint = fmt.Sprintf("Line %d: %s", line, e.Message), done()
+				e.Message, e.Hint = fmt.Sprintf("Baris %d: %s", line, e.Message), done()
 				return &e
 			}
 		}
@@ -246,7 +246,7 @@ func runScript(t task, c *connection.Conn, x Script, f *sqlfile.Reader) error {
 		open = *s.InTransaction
 	}
 	if open {
-		t.st.Notes = append(t.st.Notes, "The script left a transaction open. It was rolled back.")
+		t.st.Notes = append(t.st.Notes, "Skripnya meninggalkan transaksi terbuka. Transaksi itu sudah di-rollback.")
 	}
 	return nil
 }

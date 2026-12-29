@@ -44,7 +44,7 @@ export function ask(d: Dialog): Promise<Answer> {
   })
 }
 
-export const CANCEL: Choice = { id: 'cancel', label: 'Cancel' }
+export const CANCEL: Choice = { id: 'cancel', label: 'Batal' }
 
 let seq = 0
 export function toast(severity: Toast['severity'], text: string, hint?: string) {

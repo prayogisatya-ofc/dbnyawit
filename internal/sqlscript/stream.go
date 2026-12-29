@@ -55,7 +55,7 @@ func (s *Stream) Next() (Unit, error) {
 		}
 		for _, u := range b.units {
 			if len(u.Text) > s.Max {
-				return Unit{}, scriptErr(u.Line, "", "The statement at line %d is larger than %d MiB", u.Line, s.Max>>20)
+				return Unit{}, scriptErr(u.Line, "", "Perintah di baris %d lebih besar dari %d MiB", u.Line, s.Max>>20)
 			}
 			u.Start, u.End = u.Start+s.base, u.End+s.base
 			s.queue = append(s.queue, u)
@@ -77,8 +77,8 @@ func (s *Stream) Next() (Unit, error) {
 }
 
 func (s *Stream) tooLarge() error {
-	return scriptErr(s.at.line, "A quote or comment that is never closed also looks like this.",
-		"The statement that starts near line %d is larger than %d MiB", s.at.line, s.Max>>20)
+	return scriptErr(s.at.line, "Tanda kutip atau komentar yang tidak ditutup juga bisa kelihatan seperti ini.",
+		"Perintah yang mulai di sekitar baris %d lebih besar dari %d MiB", s.at.line, s.Max>>20)
 }
 
 // fill at least doubles the buffer, so that a long unit is not scanned too often.

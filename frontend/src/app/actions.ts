@@ -13,8 +13,8 @@ const guard = <A extends unknown[]>(f: (...a: A) => Promise<unknown>) => (...a: 
 /** Shows an unknown SSH host key. True when the user trusts it and it is stored. */
 export async function reviewHost(p: Profile, e: AppError): Promise<boolean> {
   const a = await ask({
-    title: 'Trust this SSH server?', severity: 'warning', body: `${e.message}. Compare this fingerprint with the one its administrator gave you.`, detail: e.hint,
-    choices: [CANCEL, { id: 'ok', label: 'Trust and continue', kind: 'primary' }],
+    title: 'Percaya server SSH ini?', severity: 'warning', body: `${e.message}. Cocokkan fingerprint ini dengan yang dikasih admin servernya.`, detail: e.hint,
+    choices: [CANCEL, { id: 'ok', label: 'Percaya, lanjut', kind: 'primary' }],
   })
   if (a.id !== 'ok') return false
   await api.trustHost(p.sshHost, p.sshPort, e.hint?.split(' ').pop() ?? '')
@@ -38,9 +38,9 @@ export async function connect(profileId: string): Promise<boolean> {
       else if (ssh || err.code === 'password-required' || err.code === 'authentication') {
         const wrong = err.code === 'authentication'
         const a = await ask({
-          title: `Connect to ${p.name}`, body: wrong || ssh ? err.message : `Password for ${p.user} on ${p.host}:${p.port}`, severity: wrong ? 'warning' : undefined,
-          input: { label: ssh ? (p.sshAuth === 'key' ? 'SSH key passphrase' : 'SSH password') : 'Password', type: 'password' },
-          choices: [CANCEL, { id: 'ok', label: 'Connect', kind: 'primary' }],
+          title: `Sambungkan ke ${p.name}`, body: wrong || ssh ? err.message : `Password untuk ${p.user} di ${p.host}:${p.port}`, severity: wrong ? 'warning' : undefined,
+          input: { label: ssh ? (p.sshAuth === 'key' ? 'Passphrase kunci SSH' : 'Password SSH') : 'Password', type: 'password' },
+          choices: [CANCEL, { id: 'ok', label: 'Sambungkan', kind: 'primary' }],
         })
         go = a.id === 'ok'
         if (go) typed[ssh ? 'ssh' : 'password'] = a.text
@@ -60,9 +60,9 @@ export async function disconnect(profileId: string): Promise<boolean> {
   const open = await api.openTransactions(profileId)
   if (open.length > 0) {
     const a = await ask({
-      title: 'Open transactions', severity: 'danger',
-      body: `${open.length} tab(s) on this connection have an open transaction. Disconnecting rolls back their uncommitted changes.`,
-      choices: [CANCEL, { id: 'go', label: 'Roll back and disconnect', kind: 'danger' }],
+      title: 'Masih ada transaksi terbuka', severity: 'danger',
+      body: `${open.length} tab di koneksi ini masih punya transaksi terbuka. Kalau diputus, perubahan yang belum di-commit bakal di-rollback.`,
+      choices: [CANCEL, { id: 'go', label: 'Rollback, lalu putuskan', kind: 'danger' }],
     })
     if (a.id !== 'go') return false
   }
@@ -77,9 +77,9 @@ export async function reloadProfiles() {
 
 export const deleteProfile = guard(async (p: Profile) => {
   const a = await ask({
-    title: `Delete ${p.name}?`, severity: 'warning',
-    body: 'The connection profile and its saved password are removed from this computer. The database is not touched.',
-    choices: [CANCEL, { id: 'go', label: 'Delete profile', kind: 'danger' }],
+    title: `Hapus ${p.name}?`, severity: 'warning',
+    body: 'Profil koneksi dan password yang tersimpan bakal dihapus dari komputer ini. Databasenya aman, tidak disentuh.',
+    choices: [CANCEL, { id: 'go', label: 'Hapus profil', kind: 'danger' }],
   })
   if (a.id !== 'go' || !(await disconnect(p.id))) return
   await api.deleteProfile(p.id)
@@ -96,10 +96,10 @@ export async function unlockWrites(profileId: string): Promise<boolean> {
   const p = get().profiles.find((x) => x.id === profileId)
   if (!p) return false
   const a = await ask({
-    title: 'Allow changes?', severity: p.environment === 'production' ? 'danger' : 'warning',
-    body: `${p.name} (${p.host}:${p.port}) is read-only. Unlocking allows writes from every tab on this connection for 15 minutes, or until you lock it or disconnect.`,
-    input: { label: `Type "${p.name}" to continue`, mustEqual: p.name },
-    choices: [CANCEL, { id: 'ok', label: 'Unlock writes', kind: 'danger' }],
+    title: 'Izinkan perubahan?', severity: p.environment === 'production' ? 'danger' : 'warning',
+    body: `${p.name} (${p.host}:${p.port}) lagi mode hanya baca. Kalau dibuka, semua tab di koneksi ini bisa mengubah data selama 15 menit, atau sampai kamu kunci lagi atau putuskan koneksinya.`,
+    input: { label: `Ketik "${p.name}" buat lanjut`, mustEqual: p.name },
+    choices: [CANCEL, { id: 'ok', label: 'Buka kunci', kind: 'danger' }],
   })
   if (a.id !== 'ok') return false
   try {
@@ -188,24 +188,24 @@ export async function closeTab(id: string): Promise<boolean> {
   if (t.type === 'sql') {
     if (t.dirty) {
       const a = await ask({
-        title: `Save changes to ${t.title}?`, body: 'Your changes are lost if you do not save them.',
-        choices: [CANCEL, { id: 'discard', label: "Don't save", kind: 'danger' }, { id: 'save', label: 'Save', kind: 'primary' }],
+        title: `Simpan perubahan di ${t.title}?`, body: 'Kalau tidak disimpan, perubahannya hilang.',
+        choices: [CANCEL, { id: 'discard', label: 'Jangan simpan', kind: 'danger' }, { id: 'save', label: 'Simpan', kind: 'primary' }],
       })
       if (a.id === 'cancel' || (a.id === 'save' && !(await save(id)))) return false
     }
     if (isBusy(t.job)) {
       const a = await ask({
-        title: 'A query is still running', body: 'Closing the tab asks the server to stop it.',
-        choices: [CANCEL, { id: 'go', label: 'Stop and close', kind: 'danger' }],
+        title: 'Query masih jalan', body: 'Kalau tab ditutup, server bakal diminta menghentikannya.',
+        choices: [CANCEL, { id: 'go', label: 'Stop, lalu tutup', kind: 'danger' }],
       })
       if (a.id !== 'go') return false
     }
     const tx = get().tabs.find((x): x is SqlTab => x.id === id && x.type === 'sql')?.session
     if (tx?.open && tx.tx !== 'none') {
       const a = await ask({
-        title: 'Open transaction', severity: 'warning',
-        body: tx.tx === 'unknown' ? 'This tab may have an open transaction. What should happen to it?' : 'This tab has an open transaction. What should happen to its changes?',
-        choices: [CANCEL, { id: 'rollback', label: 'Roll back', kind: 'danger' }, { id: 'commit', label: 'Commit', kind: 'primary' }],
+        title: 'Transaksi masih terbuka', severity: 'warning',
+        body: tx.tx === 'unknown' ? 'Tab ini mungkin masih punya transaksi terbuka. Mau diapakan?' : 'Tab ini masih punya transaksi terbuka. Perubahannya mau diapakan?',
+        choices: [CANCEL, { id: 'rollback', label: 'Rollback', kind: 'danger' }, { id: 'commit', label: 'Commit', kind: 'primary' }],
       })
       if (a.id === 'cancel') return false
       try {
@@ -239,13 +239,13 @@ export function nextTab(step: number) {
 export const renameTab = guard(async (id: string) => {
   const t = get().tabs.find((x) => x.id === id)
   if (!t || t.type !== 'sql' || t.file) return
-  const a = await ask({ title: 'Rename tab', input: { label: 'Name', initial: t.title }, choices: [CANCEL, { id: 'ok', label: 'Rename', kind: 'primary' }] })
+  const a = await ask({ title: 'Ganti nama tab', input: { label: 'Nama', initial: t.title }, choices: [CANCEL, { id: 'ok', label: 'Ganti nama', kind: 'primary' }] })
   if (a.id === 'ok' && a.text.trim()) patchTab(id, { title: a.text.trim() })
 })
 
 // ---- files ----
 
-const ENCODINGS = [['windows-1252', 'Windows-1252 (Western)'], ['iso-8859-1', 'ISO-8859-1'], ['utf-16le', 'UTF-16 LE'], ['utf-16be', 'UTF-16 BE']] as const
+const ENCODINGS = [['windows-1252', 'Windows-1252 (Eropa Barat)'], ['iso-8859-1', 'ISO-8859-1'], ['utf-16le', 'UTF-16 LE'], ['utf-16be', 'UTF-16 BE']] as const
 
 export async function openPath(path: string) {
   const same = get().tabs.find((t) => t.type === 'sql' && t.file?.path === path)
@@ -255,15 +255,15 @@ export async function openPath(path: string) {
     f = await api.openSqlFile(path, '')
   } catch (e) {
     const err = toError(e)
-    if (err.code === 'unsupported' && err.message.includes('editor opens')) return runFile(path)
+    if (err.code === 'file-too-large') return runFile(path)
     if (err.hint !== 'choose-encoding') throw e
-    const a = await ask({ title: 'Choose the file encoding', body: err.message, choices: [CANCEL, ...ENCODINGS.map(([id, label]) => ({ id, label }))] })
+    const a = await ask({ title: 'Pilih encoding filenya', body: err.message, choices: [CANCEL, ...ENCODINGS.map(([id, label]) => ({ id, label }))] })
     if (a.id === 'cancel') return
     f = await api.openSqlFile(path, a.id)
   }
   newSql({ file: f })
   set({ recent: await api.recentFiles() })
-  if (f.mixedEol) toast('warning', `${f.name} mixes line ending styles. Saving will use ${f.eol.toUpperCase()} everywhere.`)
+  if (f.mixedEol) toast('warning', `${f.name} pakai beberapa gaya akhir baris. Kalau disimpan, semuanya jadi ${f.eol.toUpperCase()}.`)
 }
 
 const target = () => {
@@ -296,24 +296,24 @@ export const keepQuery = guard(async (id: string) => {
   if (!t || t.type !== 'sql' || !view) return
   const sel = view.state.selection.main
   const sql = sel.empty ? view.state.doc.toString() : view.state.sliceDoc(sel.from, sel.to)
-  if (!sql.trim()) return toast('info', 'There is no SQL to save.')
-  const a = await ask({ title: 'Save query', body: 'The text is stored on this computer, unencrypted.', input: { label: 'Title', initial: t.title }, choices: [CANCEL, { id: 'ok', label: 'Save query', kind: 'primary' }] })
+  if (!sql.trim()) return toast('info', 'Belum ada SQL yang bisa disimpan.')
+  const a = await ask({ title: 'Simpan query', body: 'Teksnya disimpan di komputer ini tanpa enkripsi.', input: { label: 'Judul', initial: t.title }, choices: [CANCEL, { id: 'ok', label: 'Simpan query', kind: 'primary' }] })
   if (a.id !== 'ok') return
   if ((await api.savedQueries()).some((q) => q.title === a.text.trim())) {
-    const b = await ask({ title: 'Replace the saved query?', body: `A query named ${a.text.trim()} exists already.`, choices: [CANCEL, { id: 'ok', label: 'Replace', kind: 'danger' }] })
+    const b = await ask({ title: 'Timpa query yang tersimpan?', body: `Query bernama ${a.text.trim()} sudah ada.`, choices: [CANCEL, { id: 'ok', label: 'Timpa', kind: 'danger' }] })
     if (b.id !== 'ok') return
   }
   const q = await api.saveQuery({ id: '', title: a.text, sql, dialect: get().profiles.find((p) => p.id === t.profileId)?.engine ?? '', updated: '' })
-  toast('info', `Saved as ${q.title}.`)
+  toast('info', `Tersimpan sebagai ${q.title}.`)
 })
 
 export const exportProfiles = guard(async () => {
   const p = await api.exportProfiles()
-  if (p) toast('info', `Connections exported to ${p}`, 'Passwords are not included.')
+  if (p) toast('info', `Koneksi diekspor ke ${p}`, 'Password tidak ikut diekspor.')
 })
 export const importProfiles = guard(async () => {
   const n = await api.importProfiles()
-  if (n) { await reloadProfiles(); toast('info', `${n} ${n === 1 ? 'connection' : 'connections'} imported.`, 'Enter the passwords when you connect.') }
+  if (n) { await reloadProfiles(); toast('info', `${n} koneksi berhasil diimpor.`, 'Isi passwordnya nanti waktu menyambungkan.') }
 })
 
 export const openFile = guard(async () => {
@@ -344,8 +344,8 @@ export async function save(id: string, as = false): Promise<boolean> {
     } catch (e) {
       if (toError(e).code !== 'conflict') throw e
       const a = await ask({
-        title: 'The file changed on disk', severity: 'warning', body: `${f.name} was changed by another program since you opened it.`,
-        choices: [CANCEL, { id: 'as', label: 'Save as…' }, { id: 'over', label: 'Overwrite', kind: 'danger' }],
+        title: 'File ini berubah di disk', severity: 'warning', body: `${f.name} diubah program lain sejak kamu buka.`,
+        choices: [CANCEL, { id: 'as', label: 'Simpan sebagai…' }, { id: 'over', label: 'Timpa', kind: 'danger' }],
       })
       if (a.id === 'as') return save(id, true)
       if (a.id !== 'over') return false
@@ -375,9 +375,9 @@ export async function checkExternalChange(id: string) {
   }
   if (!changed) return
   const a = await ask({
-    title: `${file.name} changed on disk`, severity: t.dirty ? 'warning' : undefined,
-    body: t.dirty ? 'Reloading discards your unsaved changes.' : 'Another program changed this file.',
-    choices: [{ id: 'cancel', label: 'Keep mine' }, { id: 'reload', label: 'Reload', kind: t.dirty ? 'danger' : 'primary' }],
+    title: `${file.name} berubah di disk`, severity: t.dirty ? 'warning' : undefined,
+    body: t.dirty ? 'Kalau dimuat ulang, perubahanmu yang belum disimpan hilang.' : 'File ini diubah program lain.',
+    choices: [{ id: 'cancel', label: 'Pakai punyaku' }, { id: 'reload', label: 'Muat ulang', kind: t.dirty ? 'danger' : 'primary' }],
   })
   if (a.id !== 'reload') {
     // Do not ask again for this version; saving still detects the conflict.
@@ -404,7 +404,7 @@ export async function run(id: string, whole: boolean) {
   const t = get().tabs.find((x) => x.id === id)
   const view = editorOf(id)
   if (!t || t.type !== 'sql' || !view || isBusy(t.job)) return
-  if (!t.profileId) return toast('warning', 'Choose a connection for this tab first.')
+  if (!t.profileId) return toast('warning', 'Pilih dulu koneksi untuk tab ini.')
   if (!connected(get(), t.profileId) && !(await connect(t.profileId))) return
   const sel = view.state.selection.main
   const mode = whole ? 'script' : sel.empty ? 'statement' : 'selection'
@@ -420,9 +420,9 @@ export async function run(id: string, whole: boolean) {
     let r = await api.startQuery(req)
     if (r.confirm) {
       const a = await ask({
-        title: r.confirm.severity === 'danger' ? 'Change production data?' : 'Review before running', severity: r.confirm.severity,
-        body: `Target: ${r.confirm.target}`, list: r.confirm.reasons, detail: r.confirm.sql,
-        choices: [CANCEL, { id: 'go', label: 'Run it', kind: 'danger' }],
+        title: r.confirm.severity === 'danger' ? 'Ubah data production?' : 'Cek dulu sebelum dijalankan', severity: r.confirm.severity,
+        body: `Tujuan: ${r.confirm.target}`, list: r.confirm.reasons, detail: r.confirm.sql,
+        choices: [CANCEL, { id: 'go', label: 'Ya, jalankan', kind: 'danger' }],
       })
       if (a.id !== 'go') return
       r = await api.startQuery({ ...req, confirm: r.confirm.token })
@@ -435,10 +435,10 @@ export async function run(id: string, whole: boolean) {
     const err = toError(e)
     if (err.code === 'read-only') {
       const a = await ask({
-        title: 'This connection is read-only', severity: 'warning', body: err.message,
-        choices: [CANCEL, { id: 'unlock', label: 'Unlock writes…', kind: 'danger' }],
+        title: 'Koneksi ini hanya baca', severity: 'warning', body: err.message,
+        choices: [CANCEL, { id: 'unlock', label: 'Buka kunci…', kind: 'danger' }],
       })
-      if (a.id === 'unlock' && (await unlockWrites(t.profileId))) toast('info', 'Writes are unlocked for 15 minutes. Run the statement again.')
+      if (a.id === 'unlock' && (await unlockWrites(t.profileId))) toast('info', 'Kunci dibuka selama 15 menit. Silakan jalankan lagi perintahnya.')
       return
     }
     showError(e)
@@ -457,7 +457,7 @@ export const format = guard(async (id: string) => {
   const t = get().tabs.find((x) => x.id === id), view = editorOf(id)
   if (!t || t.type !== 'sql' || !view) return
   const engine = get().profiles.find((p) => p.id === t.profileId)?.engine
-  if (!engine) return toast('info', 'Choose a connection first, so that the right SQL dialect is used.')
+  if (!engine) return toast('info', 'Pilih koneksi dulu, biar dialek SQL-nya pas.')
   const sel = view.state.selection.main
   const { from, to } = sel.empty ? { from: 0, to: view.state.doc.length } : sel
   const { formatSql } = await import('../features/sql-editor/format')
@@ -465,7 +465,7 @@ export const format = guard(async (id: string) => {
   try {
     text = await formatSql(view.state.sliceDoc(from, to), engine, get().settings.tabSize)
   } catch (e) {
-    return toast('warning', 'The SQL was left as it is.', (e as Error).message.split('\n')[0])
+    return toast('warning', 'SQL-nya dibiarkan apa adanya.', (e as Error).message.split('\n')[0])
   }
   view.dispatch({ changes: { from, to, insert: text }, selection: sel.empty ? undefined : { anchor: from, head: from + text.length } })
   view.focus()
@@ -492,7 +492,7 @@ export async function setTarget(id: string, profileId: string, database: string)
   if (!t || t.type !== 'sql') return
   try {
     if (t.profileId !== profileId) {
-      if (t.session?.open && t.session.tx !== 'none') return toast('warning', 'Commit or roll back the open transaction before changing the connection.')
+      if (t.session?.open && t.session.tx !== 'none') return toast('warning', 'Commit atau rollback dulu transaksi yang terbuka sebelum ganti koneksi.')
       await api.closeSession(id, false)
       patchTab(id, { profileId, database, session: null, job: null })
       if (profileId && !connected(get(), profileId) && (await connect(profileId)) && !database) {
@@ -514,8 +514,8 @@ export async function mayDropEdits(id: string): Promise<boolean> {
   const t = get().tabs.find((x) => x.id === id)
   if (t?.type !== 'table' || t.pending === 0) return true
   const a = await ask({
-    title: 'Discard unsaved changes?', severity: 'warning', body: `${t.pending} ${t.pending === 1 ? 'row' : 'rows'} in ${t.title} ${t.pending === 1 ? 'has' : 'have'} changes that are not saved to the database.`,
-    choices: [CANCEL, { id: 'go', label: 'Discard changes', kind: 'danger' }],
+    title: 'Buang perubahan yang belum disimpan?', severity: 'warning', body: `${t.pending} baris di ${t.title} punya perubahan yang belum disimpan ke database.`,
+    choices: [CANCEL, { id: 'go', label: 'Buang perubahan', kind: 'danger' }],
   })
   return a.id === 'go'
 }
@@ -545,7 +545,7 @@ export function refreshActive() {
 
 export const copy = guard(async (text: string, what = '') => {
   await copyText(text)
-  if (what) toast('info', `${what} copied`)
+  if (what) toast('info', `${what} disalin`)
 })
 
 // ---- quitting ----
@@ -557,7 +557,7 @@ export async function requestQuit() {
     if (busyOrDirty && !(await closeTab(t.id))) return
   }
   if (get().transfers.some((x) => x.state === 'running')) {
-    const a = await ask({ title: 'An export is running', body: 'Quitting cancels it and removes the unfinished file.', choices: [CANCEL, { id: 'go', label: 'Cancel export and quit', kind: 'danger' }] })
+    const a = await ask({ title: 'Export masih jalan', body: 'Kalau keluar sekarang, export dibatalkan dan file yang belum jadi dihapus.', choices: [CANCEL, { id: 'go', label: 'Batalkan export, lalu keluar', kind: 'danger' }] })
     if (a.id !== 'go') return
   }
   await api.quit()

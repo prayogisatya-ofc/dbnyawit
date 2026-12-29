@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-rc.2, 2026-12-29
+
+- New logo: an oil palm whose trunk is three data discs, as the application icon, in the menu bar and on the start screen. Files and usage guide in design/logo/kit.
+- New colours: palm green as the primary colour, with a light and a dark theme derived from it.
+- The interface, error messages, dialogs, installer and user guide are now in informal Indonesian. Numbers and dates follow Indonesian notation.
+- Fixed: a SQL Server that signs its own certificate could be unreachable by chance, because of a negative serial number in that certificate.
+- Large SQL files are recognised by an error code instead of by the text of the message.
+
 ## 1.0.0-rc.1, 2026-12-28
 
 First release candidate.

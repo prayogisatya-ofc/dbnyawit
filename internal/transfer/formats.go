@@ -144,7 +144,7 @@ type sqlWriter struct {
 
 func newSQL(w io.Writer, cols []domain.ResultColumn, o Options, t *Target, st *Status) (*sqlWriter, error) {
 	if !o.Structure && !o.Data {
-		return nil, domain.NewError(domain.CodeValidation, "Choose structure, data or both")
+		return nil, domain.NewError(domain.CodeValidation, "Pilih struktur, data, atau dua-duanya")
 	}
 	s := &sqlWriter{w: bufio.NewWriterSize(w, 256<<10), t: t}
 	var names, skipped []string
@@ -163,10 +163,10 @@ func newSQL(w io.Writer, cols []domain.ResultColumn, o Options, t *Target, st *S
 	}
 	s.head = "INSERT INTO " + t.Name + " (" + strings.Join(names, ", ") + ") VALUES\n"
 	put := func(x string) { _, _ = s.w.WriteString(x) }
-	put("-- " + strings.ReplaceAll(t.Name, "\n", " ") + ", exported by DBNyawit. Triggers, permissions and other tables are not included.\n")
+	put("-- " + strings.ReplaceAll(t.Name, "\n", " ") + ", diekspor oleh DBNyawit. Trigger, izin, dan tabel lain tidak ikut.\n")
 	if len(skipped) > 0 && o.Data {
-		put("-- Columns without data: " + strings.ReplaceAll(strings.Join(skipped, "; "), "\n", " ") + "\n")
-		st.Notes = append(st.Notes, "Columns without data: "+strings.Join(skipped, "; "))
+		put("-- Kolom tanpa data: " + strings.ReplaceAll(strings.Join(skipped, "; "), "\n", " ") + "\n")
+		st.Notes = append(st.Notes, "Kolom tanpa data: "+strings.Join(skipped, "; "))
 	}
 	if !t.TSQL {
 		put("SET NAMES utf8mb4;\nSET SESSION sql_mode = CONCAT(REPLACE(@@SESSION.sql_mode, 'NO_BACKSLASH_ESCAPES', ''), ',NO_AUTO_VALUE_ON_ZERO');\n")
@@ -209,7 +209,7 @@ func Copy(cols []domain.ResultColumn, rows [][]domain.Cell, format string, t *Ta
 	for _, r := range rows {
 		for i, c := range r {
 			if c.Truncated {
-				return "", domain.NewError(domain.CodeUnsupported, "%s holds a value that was not loaded completely. Export the table instead.", cols[i].Name)
+				return "", domain.NewError(domain.CodeUnsupported, "%s berisi nilai yang belum dimuat lengkap. Export tabelnya saja.", cols[i].Name)
 			}
 		}
 		if err := w.Row(r); err != nil {

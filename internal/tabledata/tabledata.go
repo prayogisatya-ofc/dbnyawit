@@ -62,7 +62,7 @@ func where(a adapter.Dialect, st *domain.Structure, fs []Filter) (string, []any,
 	for _, f := range fs {
 		col, ok := st.Column(f.Column)
 		if !ok {
-			return "", nil, domain.NewError(domain.CodeValidation, "Column %q does not exist", f.Column)
+			return "", nil, domain.NewError(domain.CodeValidation, "Kolom %q tidak ada", f.Column)
 		}
 		q, err := a.QuoteIdentifier(col.Name)
 		if err != nil {
@@ -78,7 +78,7 @@ func where(a adapter.Dialect, st *domain.Structure, fs []Filter) (string, []any,
 		}
 		cmp := a.Comparable(col, q)
 		if cmp == "" || (f.Op == Contains && col.Kind == domain.KindBinary) {
-			return "", nil, domain.NewError(domain.CodeUnsupported, "Values of type %s cannot be compared; only NULL checks are available", col.Type)
+			return "", nil, domain.NewError(domain.CodeUnsupported, "Nilai bertipe %s tidak bisa dibandingkan, cuma bisa dicek NULL atau bukan", col.Type)
 		}
 		if f.Op == Contains {
 			p, arg := a.Contains(q, f.Value, len(args)+1)
@@ -100,7 +100,7 @@ func where(a adapter.Dialect, st *domain.Structure, fs []Filter) (string, []any,
 		}
 		op := ops[f.Op]
 		if op == "" {
-			return "", nil, domain.NewError(domain.CodeValidation, "Unknown filter operator %q", f.Op)
+			return "", nil, domain.NewError(domain.CodeValidation, "Operator saringan %q tidak dikenal", f.Op)
 		}
 		parts = append(parts, cmp+" "+op+" "+p)
 	}
@@ -117,7 +117,7 @@ func orderBy(a adapter.Dialect, st *domain.Structure, sorts []Sort) (string, boo
 	for _, s := range sorts {
 		col, ok := st.Column(s.Column)
 		if !ok {
-			return "", false, domain.NewError(domain.CodeValidation, "Column %q does not exist", s.Column)
+			return "", false, domain.NewError(domain.CodeValidation, "Kolom %q tidak ada", s.Column)
 		}
 		if used[col.Name] {
 			continue
@@ -127,7 +127,7 @@ func orderBy(a adapter.Dialect, st *domain.Structure, sorts []Sort) (string, boo
 			return "", false, err
 		}
 		if q = a.Comparable(col, q); q == "" {
-			return "", false, domain.NewError(domain.CodeUnsupported, "Values of type %s cannot be sorted", col.Type)
+			return "", false, domain.NewError(domain.CodeUnsupported, "Nilai bertipe %s tidak bisa diurutkan", col.Type)
 		}
 		if s.Desc {
 			q += " DESC"
@@ -166,7 +166,7 @@ func Browse(a adapter.Dialect, st *domain.Structure, r Request) (Statement, erro
 	size := min(max(r.Size, 1), 5000)
 	page := max(r.Page, 0)
 	if page > 1<<31/size {
-		return Statement{}, domain.NewError(domain.CodeValidation, "The page number is too large")
+		return Statement{}, domain.NewError(domain.CodeValidation, "Nomor halamannya kebesaran")
 	}
 	sel, err := from(a, st)
 	if err != nil {
@@ -243,9 +243,9 @@ func ChangeTemplate(a adapter.Dialect, st *domain.Structure, verb string) (strin
 	hint := func(c domain.Column) string {
 		x := c.Type
 		if c.Default != nil {
-			x += ", has a default"
+			x += ", punya default"
 		} else if !c.Nullable {
-			x += ", required"
+			x += ", wajib"
 		}
 		return "NULL /* " + strings.ReplaceAll(x, "*/", "* /") + " */"
 	}
@@ -266,7 +266,7 @@ func ChangeTemplate(a adapter.Dialect, st *domain.Structure, verb string) (strin
 		cond = append(cond, quoted[k]+" = NULL")
 	}
 	if len(cond) == 0 {
-		cond = []string{"1 = 0 /* write a condition */"}
+		cond = []string{"1 = 0 /* tulis kondisinya */"}
 	}
 	where := "\nWHERE " + strings.Join(cond, "\n  AND ") + ";\n"
 	const sep = ",\n    "
@@ -278,7 +278,7 @@ func ChangeTemplate(a adapter.Dialect, st *domain.Structure, verb string) (strin
 	case "delete":
 		return "DELETE FROM " + t + where, nil
 	}
-	return "", domain.NewError(domain.CodeValidation, "Unknown statement %q", verb)
+	return "", domain.NewError(domain.CodeValidation, "Perintah %q tidak dikenal", verb)
 }
 
-func (r Request) Describe() string { return fmt.Sprintf("%s page %d", r.Ref, r.Page+1) }
+func (r Request) Describe() string { return fmt.Sprintf("%s halaman %d", r.Ref, r.Page+1) }

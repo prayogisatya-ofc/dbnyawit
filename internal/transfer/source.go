@@ -79,13 +79,13 @@ func openSource(path string, s Source) (records, []string, error) {
 		}
 		return x, b.Sheets, nil
 	}
-	return nil, nil, domain.NewError(domain.CodeValidation, "Unknown format %q", s.Format)
+	return nil, nil, domain.NewError(domain.CodeValidation, "Format %q tidak dikenal", s.Format)
 }
 
 func numbered(n int) []string {
 	out := make([]string, n)
 	for i := range out {
-		out[i] = "Column " + itoa(i+1)
+		out[i] = "Kolom " + itoa(i+1)
 	}
 	return out
 }
@@ -94,7 +94,7 @@ func texts(cells []domain.Cell) []string {
 	out := make([]string, len(cells))
 	for i, c := range cells {
 		if out[i] = strings.TrimSpace(c.Text); out[i] == "" {
-			out[i] = "Column " + itoa(i+1)
+			out[i] = "Kolom " + itoa(i+1)
 		}
 	}
 	return unique(out)
@@ -129,11 +129,11 @@ func openCSV(path string, s Source) (*csvRecords, error) {
 		c.sep = s.Delimiter[0]
 	default:
 		f.Close()
-		return nil, domain.NewError(domain.CodeValidation, "Unsupported delimiter")
+		return nil, domain.NewError(domain.CodeValidation, "Pemisah ini tidak didukung")
 	}
 	first, line, err := c.record()
 	if err == io.EOF {
-		err = domain.NewError(domain.CodeValidation, "The file is empty")
+		err = domain.NewError(domain.CodeValidation, "Filenya kosong")
 	}
 	if err != nil {
 		f.Close()
@@ -171,7 +171,7 @@ func (c *csvRecords) record() ([]domain.Cell, int, error) {
 		x, err := c.r.ReadByte()
 		if err == io.EOF {
 			if inside {
-				return nil, start, domain.NewError(domain.CodeValidation, "The quoted value that starts in line %d is never closed", start)
+				return nil, start, domain.NewError(domain.CodeValidation, "Nilai dalam tanda kutip yang mulai di baris %d tidak pernah ditutup", start)
 			}
 			if !any {
 				return nil, start, io.EOF
@@ -219,7 +219,7 @@ func (c *csvRecords) record() ([]domain.Cell, int, error) {
 		}
 		any = true
 		if len(b) > maxField {
-			return nil, start, domain.NewError(domain.CodeUnsupported, "The value in line %d is larger than %d MiB. Check the delimiter and the quotes.", start, maxField>>20)
+			return nil, start, domain.NewError(domain.CodeUnsupported, "Nilai di baris %d lebih besar dari %d MiB. Cek pemisah dan tanda kutipnya.", start, maxField>>20)
 		}
 	}
 }
@@ -233,7 +233,7 @@ func (c *csvRecords) Next() ([]domain.Cell, int, error) {
 		}
 	}
 	if len(r) != len(c.cols) {
-		return nil, line, rowError{itoa(len(r)) + " values instead of " + itoa(len(c.cols))}
+		return nil, line, rowError{itoa(len(r)) + " nilai, harusnya " + itoa(len(c.cols))}
 	}
 	return r, line, nil
 }
@@ -267,7 +267,7 @@ func startJSON(path, enc string) (*jsonRecords, error) {
 		if err != nil {
 			f.Close()
 			if err == io.EOF {
-				err = domain.NewError(domain.CodeValidation, "The file is empty")
+				err = domain.NewError(domain.CodeValidation, "Filenya kosong")
 			}
 			return nil, err
 		}
@@ -285,7 +285,7 @@ func (j *jsonRecords) bad(err error) error {
 	if e := domain.AsError(err); e.Code == domain.CodeUnsupported {
 		return e
 	}
-	return domain.WrapError(domain.CodeValidation, err, "Invalid JSON after object %d: a list of objects is expected", j.n)
+	return domain.WrapError(domain.CodeValidation, err, "JSON tidak valid setelah objek %d: isinya harus daftar objek", j.n)
 }
 
 // object keeps the order of the keys.
@@ -344,7 +344,7 @@ func openJSON(path string, s Source) (*jsonRecords, error) {
 		for _, f := range o {
 			if _, ok := index[f.key]; !ok {
 				if len(cols) == 4096 {
-					return nil, domain.NewError(domain.CodeUnsupported, "The objects have more than 4096 different keys")
+					return nil, domain.NewError(domain.CodeUnsupported, "Objeknya punya lebih dari 4096 nama kunci yang berbeda")
 				}
 				index[f.key] = len(cols)
 				cols = append(cols, f.key)
@@ -376,7 +376,7 @@ func (j *jsonRecords) Next() ([]domain.Cell, int, error) {
 	for _, f := range o {
 		i, ok := j.index[f.key]
 		if !ok {
-			return nil, j.n, domain.NewError(domain.CodeConflict, "The file changed while it was read")
+			return nil, j.n, domain.NewError(domain.CodeConflict, "File berubah waktu lagi dibaca")
 		}
 		c := domain.Cell{}
 		switch f.raw[0] {
@@ -432,7 +432,7 @@ func (x *xlsxRecords) row() ([]domain.Cell, int, error) {
 func (x *xlsxRecords) head(header bool) error {
 	r, line, err := x.row()
 	if err == io.EOF {
-		return domain.NewError(domain.CodeValidation, "The sheet is empty")
+		return domain.NewError(domain.CodeValidation, "Sheetnya kosong")
 	}
 	if err != nil {
 		return err
@@ -460,7 +460,7 @@ func (x *xlsxRecords) Next() ([]domain.Cell, int, error) {
 	}
 	for i := len(x.cols); i < len(r); i++ {
 		if !r[i].Null {
-			return nil, line, rowError{"a value in column " + column(i) + ", which has no heading"}
+			return nil, line, rowError{"ada nilai di kolom " + column(i) + ", yang tidak punya judul"}
 		}
 	}
 	for len(r) < len(x.cols) {

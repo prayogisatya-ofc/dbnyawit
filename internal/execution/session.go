@@ -15,7 +15,7 @@ func (s *Service) lockSession(tabID string) (*session, func(), error) {
 		return nil, func() {}, nil
 	}
 	if !ses.mu.TryLock() {
-		return nil, nil, domain.NewError(domain.CodeConflict, "This tab is running a query")
+		return nil, nil, domain.NewError(domain.CodeConflict, "Tab ini lagi menjalankan query")
 	}
 	return ses, ses.mu.Unlock, nil
 }
@@ -68,7 +68,7 @@ func (s *Service) CloseSession(tabID string, force bool) error {
 	jobs := []string{s.tabJob[tabID], s.tabJob[tabID+"/browse"], s.tabJob[tabID+"/count"]}
 	s.mu.Unlock()
 	if ses != nil && ses.pub.Load().Open && ses.pub.Load().Tx != TxNone && !force {
-		return domain.NewError(domain.CodeConfirm, "This tab has an open transaction")
+		return domain.NewError(domain.CodeConfirm, "Tab ini masih punya transaksi terbuka")
 	}
 	for _, id := range jobs {
 		if id != "" {
@@ -137,7 +137,7 @@ func (s *Service) Tx(tabID, action string) (SessionInfo, error) {
 	}
 	defer unlock()
 	if ses == nil || !ses.Open {
-		return SessionInfo{}, domain.NewError(domain.CodeValidation, "Run a query first: this tab has no session yet")
+		return SessionInfo{}, domain.NewError(domain.CodeValidation, "Jalankan query dulu: tab ini belum punya sesi")
 	}
 	ts := ses.owner.Adapter.Engine().Dialect() == domain.DialectTSQL
 	pick := func(t, m string) string {
@@ -151,7 +151,7 @@ func (s *Service) Tx(tabID, action string) (SessionInfo, error) {
 	switch action {
 	case "begin":
 		if ses.Tx == TxActive {
-			return ses.SessionInfo, domain.NewError(domain.CodeConflict, "A transaction is already open")
+			return ses.SessionInfo, domain.NewError(domain.CodeConflict, "Sudah ada transaksi yang terbuka")
 		}
 		q, next = pick("BEGIN TRANSACTION", "START TRANSACTION"), TxActive
 	case "commit":
@@ -161,13 +161,13 @@ func (s *Service) Tx(tabID, action string) (SessionInfo, error) {
 	case "autocommit-on":
 		// Both servers would commit implicitly here, so ask first.
 		if ses.Tx != TxNone {
-			return ses.SessionInfo, domain.NewError(domain.CodeConflict, "Commit or roll back the open transaction first")
+			return ses.SessionInfo, domain.NewError(domain.CodeConflict, "Commit atau rollback dulu transaksi yang terbuka")
 		}
 		q, auto = pick("SET IMPLICIT_TRANSACTIONS OFF", "SET autocommit = 1"), true
 	case "autocommit-off":
 		q, auto = pick("SET IMPLICIT_TRANSACTIONS ON", "SET autocommit = 0"), false
 	default:
-		return ses.SessionInfo, domain.NewError(domain.CodeValidation, "Unknown transaction action")
+		return ses.SessionInfo, domain.NewError(domain.CodeValidation, "Aksi transaksi tidak dikenal")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -176,7 +176,7 @@ func (s *Service) Tx(tabID, action string) (SessionInfo, error) {
 		if _, perr := ses.owner.Adapter.SessionID(ctx, ses.conn); perr != nil {
 			s.dropSession(ses.owner, ses)
 			if action == "commit" {
-				e = domain.WrapError(domain.CodeUnknown, err, "The connection was lost during COMMIT, so it is unknown whether the changes were saved. It was not repeated.")
+				e = domain.WrapError(domain.CodeUnknown, err, "Koneksi terputus waktu COMMIT, jadi belum pasti perubahannya tersimpan atau tidak. COMMIT tidak diulang.")
 			}
 		}
 		return ses.SessionInfo, e

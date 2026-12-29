@@ -94,8 +94,8 @@ func lineEnd(src string, pos int) int {
 }
 
 func badToken(t token) error {
-	return scriptErr(t.line, "Close the quote or comment, then run again. Nothing was executed.",
-		"Unterminated %s starting at line %d", t.what, t.line)
+	return scriptErr(t.line, "Tutup dulu tanda kutip atau komentarnya, lalu jalankan lagi. Tidak ada yang dijalankan.",
+		"Ada %s yang belum ditutup, mulai di baris %d", t.what, t.line)
 }
 
 func splitTSQL(l *lexer, b *builder) error {
@@ -125,11 +125,11 @@ func splitTSQL(l *lexer, b *builder) error {
 			if rest != "" {
 				n, err := strconv.Atoi(rest)
 				if err != nil {
-					return scriptErr(t.line, "Put GO alone on its line, optionally followed by a count.",
-						"Ambiguous GO at line %d", t.line)
+					return scriptErr(t.line, "Tulis GO sendirian di barisnya, boleh diikuti angka.",
+						"GO di baris %d tidak jelas", t.line)
 				}
 				if n < 1 || n > MaxRepeat {
-					return scriptErr(t.line, "", "GO count at line %d must be between 1 and %d", t.line, MaxRepeat)
+					return scriptErr(t.line, "", "Angka GO di baris %d harus antara 1 dan %d", t.line, MaxRepeat)
 				}
 				count = n
 			}
@@ -179,8 +179,8 @@ func splitMySQL(l *lexer, b *builder) error {
 				}
 			} else if t.is(src, ';') {
 				if inBody {
-					return scriptErr(b.line, "Wrap the routine with DELIMITER, for example: DELIMITER $$ … END$$ DELIMITER ;",
-						"The routine starting at line %d contains ';' inside its body, so its end is ambiguous", b.line)
+					return scriptErr(b.line, "Bungkus rutinnya dengan DELIMITER, misalnya: DELIMITER $$ … END$$ DELIMITER ;",
+						"Rutin yang mulai di baris %d berisi ';' di dalamnya, jadi ujungnya tidak jelas", b.line)
 				}
 				b.flush(1)
 				reset()
@@ -201,7 +201,7 @@ func splitMySQL(l *lexer, b *builder) error {
 			end := lineEnd(src, t.end)
 			f := strings.Fields(src[t.end:end])
 			if len(f) == 0 || strings.ContainsAny(f[0], "\\'\"`") {
-				return scriptErr(t.line, "", "DELIMITER at line %d needs a delimiter such as $$", t.line)
+				return scriptErr(t.line, "", "DELIMITER di baris %d butuh pemisah, misalnya $$", t.line)
 			}
 			delim = f[0]
 			l.advance(end)
@@ -249,7 +249,7 @@ func Locate(src string, d domain.Dialect, cursor int) (Unit, error) {
 	}
 	u, ok := pick(src, units, cursor)
 	if !ok {
-		return Unit{}, domain.NewError(domain.CodeValidation, "There is no statement at the cursor")
+		return Unit{}, domain.NewError(domain.CodeValidation, "Tidak ada perintah di posisi kursor")
 	}
 	if d == domain.DialectTSQL {
 		return locateInBatch(src, u, cursor)
@@ -292,8 +292,8 @@ func set(w ...string) map[string]bool {
 func locateInBatch(src string, batch Unit, cursor int) (Unit, error) {
 	toks := significant(batch.Text, domain.DialectTSQL)
 	ambiguous := func(line int) error {
-		return scriptErr(line, "Select the text to run, or end each statement with a semicolon.",
-			"Cannot tell where the statement at the cursor starts and ends")
+		return scriptErr(line, "Pilih teks yang mau dijalankan, atau akhiri tiap perintah dengan titik koma.",
+			"Awal dan akhir perintah di kursor tidak jelas")
 	}
 	first := ""
 	if len(toks) > 0 {
@@ -437,4 +437,4 @@ func ByteToUTF16(s string, off int) int {
 	return n
 }
 
-func (u Unit) String() string { return fmt.Sprintf("line %d: %s", u.Line, u.Text) }
+func (u Unit) String() string { return fmt.Sprintf("baris %d: %s", u.Line, u.Text) }

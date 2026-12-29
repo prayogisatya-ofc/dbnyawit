@@ -102,9 +102,9 @@ func (a *Adapter) MapError(err error) *domain.Error {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "server does not support encryption"):
-		return domain.WrapError(domain.CodeTLS, err, "The server does not support encrypted connections")
+		return domain.WrapError(domain.CodeTLS, err, "Server tidak mendukung koneksi terenkripsi")
 	case errors.Is(err, driver.ErrBadConn), errors.Is(err, sql.ErrConnDone), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-		return domain.WrapError(domain.CodeNetwork, err, "The connection to the server was lost")
+		return domain.WrapError(domain.CodeNetwork, err, "Koneksi ke server terputus")
 	}
 	if e := adapter.MapCommon(err); e != nil {
 		return e
@@ -153,7 +153,7 @@ func (a *Adapter) Param(col domain.Column, text string, n int) (string, any, err
 	case domain.KindBool:
 		t := strings.ToLower(strings.TrimSpace(text))
 		if t != "0" && t != "1" && t != "true" && t != "false" {
-			return "", nil, domain.NewError(domain.CodeValidation, "%q is not a valid bit value (0 or 1)", text)
+			return "", nil, domain.NewError(domain.CodeValidation, "%q bukan nilai bit yang valid (0 atau 1)", text)
 		}
 		return "CONVERT(bit, " + ph + ")", ms.VarChar(t), nil
 	case domain.KindDate, domain.KindDateTime, domain.KindTime:

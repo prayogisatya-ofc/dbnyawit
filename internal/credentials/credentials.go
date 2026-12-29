@@ -35,7 +35,7 @@ func (Store) Available() bool {
 
 func (Store) Set(id, secret string) error {
 	if err := limited(60*time.Second, func() error { return keyring.Set(service, id, secret) }); err != nil {
-		return domain.WrapError(domain.CodeUnsupported, err, "The password could not be saved because the system credential store is not available. You will be asked for it each session.")
+		return domain.WrapError(domain.CodeUnsupported, err, "Password tidak bisa disimpan karena penyimpanan kredensial sistem tidak tersedia. Passwordnya bakal ditanyakan tiap sesi.")
 	}
 	return nil
 }

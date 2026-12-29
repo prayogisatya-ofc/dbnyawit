@@ -48,7 +48,7 @@ func newXLSX(w io.Writer, cols []domain.ResultColumn, o Options, st *Status) *xl
 		x.names, x.kinds = append(x.names, c.Name), append(x.kinds, c.Kind)
 	}
 	if len(cols) > xlsxCols {
-		x.err = domain.NewError(domain.CodeUnsupported, "Excel sheets hold at most %d columns", xlsxCols)
+		x.err = domain.NewError(domain.CodeUnsupported, "Sheet Excel maksimal %d kolom", xlsxCols)
 		return x
 	}
 	x.sheet()
@@ -210,7 +210,7 @@ type workbook struct {
 const maxShared = 256 << 20 // memory for the shared text of a workbook
 
 func badXLSX(err error) error {
-	return domain.WrapError(domain.CodeUnsupported, err, "This is not a readable Excel workbook (.xlsx)")
+	return domain.WrapError(domain.CodeUnsupported, err, "File Excel (.xlsx) ini tidak bisa dibaca")
 }
 
 func (b *workbook) parse(name string, each func(d *xml.Decoder, e xml.StartElement) error) error {
@@ -320,7 +320,7 @@ func openWorkbook(file string) (*workbook, error) {
 			}
 			s := t.String()
 			if size += len(s) + 16; size > maxShared {
-				return domain.NewError(domain.CodeUnsupported, "The workbook holds too much text. Save it as CSV and import that.")
+				return domain.NewError(domain.CodeUnsupported, "Teks di file Excel ini kebanyakan. Simpan sebagai CSV, lalu import CSV-nya.")
 			}
 			b.shared = append(b.shared, s)
 			return nil
@@ -431,7 +431,7 @@ func (b *workbook) sheet(name string) (*sheetReader, error) {
 		}
 		return &sheetReader{b: b, r: r, d: xml.NewDecoder(r)}, nil
 	}
-	return nil, domain.NewError(domain.CodeValidation, "The workbook has no sheet %q", name)
+	return nil, domain.NewError(domain.CodeValidation, "File Excel ini tidak punya sheet %q", name)
 }
 
 func (s *sheetReader) next() ([]domain.Cell, int, error) {

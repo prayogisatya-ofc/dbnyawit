@@ -5,7 +5,7 @@ package main
 import "github.com/wailsapp/wails/v2/pkg/runtime"
 
 func filters(pattern, label string) []runtime.FileFilter {
-	return []runtime.FileFilter{{DisplayName: label, Pattern: pattern}, {DisplayName: "All files", Pattern: "*"}}
+	return []runtime.FileFilter{{DisplayName: label, Pattern: pattern}, {DisplayName: "Semua file", Pattern: "*"}}
 }
 
 func (h *host) OpenFile(title, pattern, label string) (string, error) {

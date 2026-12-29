@@ -181,9 +181,9 @@ func (j *Job) Row(cells []domain.Cell) bool {
 	switch {
 	case r.Truncated != "":
 	case len(r.rows) >= j.maxRows:
-		r.Truncated = "row limit"
+		r.Truncated = "batas baris"
 	case j.mem+n > JobMemory || globalMem.Load()+n > GlobalMemory:
-		r.Truncated = "memory limit"
+		r.Truncated = "batas memori"
 	default:
 		r.rows = append(r.rows, cells)
 		r.RowCount = len(r.rows)
@@ -199,11 +199,7 @@ func (j *Job) Row(cells []domain.Cell) bool {
 func (j *Job) EndResult() { j.notify(false) }
 
 func (j *Job) Affected(n int64) {
-	word := "rows"
-	if n == 1 {
-		word = "row"
-	}
-	j.addMessage(Message{Severity: "info", Text: itoa(n) + " " + word + " affected"})
+	j.addMessage(Message{Severity: "info", Text: itoa(n) + " baris kena"})
 }
 
 func (j *Job) Message(severity, text string, code, line int) {
@@ -234,10 +230,10 @@ type Page struct {
 
 func (j *Job) result(i int) (*Result, error) {
 	if j.released {
-		return nil, domain.NewError(domain.CodeConflict, "This result has been released")
+		return nil, domain.NewError(domain.CodeConflict, "Hasil ini sudah dilepas dari memori")
 	}
 	if i < 0 || i >= len(j.results) {
-		return nil, domain.NewError(domain.CodeValidation, "No such result")
+		return nil, domain.NewError(domain.CodeValidation, "Hasilnya tidak ada")
 	}
 	return j.results[i], nil
 }
@@ -284,7 +280,7 @@ func (j *Job) Cell(i, row, col int) (domain.Cell, error) {
 		return domain.Cell{}, err
 	}
 	if row < 0 || row >= len(r.rows) || col < 0 || col >= len(r.Columns) {
-		return domain.Cell{}, domain.NewError(domain.CodeValidation, "No such cell")
+		return domain.Cell{}, domain.NewError(domain.CodeValidation, "Selnya tidak ada")
 	}
 	return r.rows[row][col], nil
 }
@@ -298,7 +294,7 @@ func (j *Job) Query(i int) (string, error) {
 		return "", err
 	}
 	if !r.Rerun {
-		return "", domain.NewError(domain.CodeUnsupported, "Only a single reading statement can run again for an export")
+		return "", domain.NewError(domain.CodeUnsupported, "Cuma satu perintah yang membaca data yang bisa dijalankan ulang untuk export")
 	}
 	return r.sql, nil
 }

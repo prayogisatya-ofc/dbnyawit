@@ -81,7 +81,7 @@ func (a *Adapter) objectID(ctx context.Context, db *sql.DB, ref domain.ObjectRef
 	err = db.QueryRowContext(ctx, fmt.Sprintf(`SELECT o.object_id FROM %[1]s.sys.objects o JOIN %[1]s.sys.schemas s ON s.schema_id = o.schema_id
 		WHERE s.name = @p1 AND o.name = @p2`, d), ref.Schema, ref.Name).Scan(&id)
 	if err == sql.ErrNoRows {
-		err = domain.NewError(domain.CodeConflict, "%s does not exist or you have no permission to see it", ref)
+		err = domain.NewError(domain.CodeConflict, "%s tidak ada, atau kamu tidak punya izin melihatnya", ref)
 	}
 	return
 }
@@ -214,7 +214,7 @@ func (a *Adapter) Definition(ctx context.Context, db *sql.DB, ref domain.ObjectR
 	var def sql.NullString
 	err = db.QueryRowContext(ctx, fmt.Sprintf("SELECT definition FROM %s.sys.sql_modules WHERE object_id = @p1", d), id).Scan(&def)
 	if err == sql.ErrNoRows || (err == nil && !def.Valid) {
-		return "", "", domain.NewError(domain.CodePermission, "The definition of %s is encrypted or you do not have VIEW DEFINITION permission", ref)
+		return "", "", domain.NewError(domain.CodePermission, "Definisi %s dienkripsi, atau kamu tidak punya izin VIEW DEFINITION", ref)
 	}
 	return def.String, "", err
 }
@@ -290,7 +290,7 @@ func (a *Adapter) tableDDL(ctx context.Context, db *sql.DB, ref domain.ObjectRef
 			s += " INCLUDE (" + list(ix.Included) + ")"
 		}
 		if ix.Partial {
-			s = "-- filtered index, WHERE clause omitted\n-- " + s
+			s = "-- index dengan filter, klausa WHERE tidak ikut\n-- " + s
 		}
 		after = append(after, s+";")
 	}
@@ -311,7 +311,7 @@ func (a *Adapter) tableDDL(ctx context.Context, db *sql.DB, ref domain.ObjectRef
 	if len(after) > 0 {
 		ddl += "\n" + strings.Join(after, "\n") + "\n"
 	}
-	return ddl, "Rebuilt from the catalog. Collations, sort direction, partitions, compression, triggers, permissions and filegroups are not included.", nil
+	return ddl, "Disusun ulang dari katalog. Collation, arah urutan, partisi, kompresi, trigger, izin, dan filegroup tidak ikut.", nil
 }
 
 func (a *Adapter) pairs(ctx context.Context, db *sql.DB, q string, args ...any) (map[string]string, error) {

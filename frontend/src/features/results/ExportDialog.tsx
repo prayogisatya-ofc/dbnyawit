@@ -8,10 +8,10 @@ type Format = ExportOptions['format']
 export interface ExportScope { id: string; label: string; table?: boolean; start: (o: ExportOptions) => Promise<Transfer | null> }
 
 const NOTE: Record<Format, string> = {
-  csv: 'NULL and the empty text stay different: an empty text is written as "".',
-  xlsx: 'Dates and numbers with more than 15 digits are written as text, because Excel would change them. More than 1,048,576 rows continue on further sheets.',
-  json: 'Numbers with more than 15 digits are written as text, so that other programs do not round them.',
-  sql: 'For this table only. Triggers and permissions are not included. This is not a backup.',
+  csv: 'NULL dan teks kosong tetap beda: teks kosong ditulis sebagai "".',
+  xlsx: 'Tanggal dan angka lebih dari 15 digit ditulis sebagai teks, soalnya Excel bakal mengubahnya. Kalau lebih dari 1.048.576 baris, lanjut ke sheet berikutnya.',
+  json: 'Angka lebih dari 15 digit ditulis sebagai teks, biar tidak dibulatkan program lain.',
+  sql: 'Cuma untuk tabel ini. Trigger dan hak akses tidak ikut. Ini bukan backup.',
 }
 
 export function ExportDialog({ scopes, onClose }: { scopes: ExportScope[]; onClose: () => void }) {
@@ -31,24 +31,24 @@ export function ExportDialog({ scopes, onClose }: { scopes: ExportScope[]; onClo
     <label className="flex items-center gap-2"><input type="checkbox" checked={o[k]} onChange={(e) => setO({ ...o, [k]: e.target.checked })} />{label}</label>
   )
   return (
-    <Modal title="Export" onClose={onClose} width={460} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={o.format === 'sql' && !o.structure && !o.data} onClick={() => void go()}>Choose file…</button></>}>
+    <Modal title="Export" onClose={onClose} width={460} footer={<><button className="btn" onClick={onClose}>Batal</button><button className="btn btn-primary" disabled={o.format === 'sql' && !o.structure && !o.data} onClick={() => void go()}>Pilih file…</button></>}>
       <div className="flex flex-col gap-3">
-        <fieldset className="flex flex-col gap-1.5"><legend className="label mb-1">Rows</legend>
+        <fieldset className="flex flex-col gap-1.5"><legend className="label mb-1">Baris</legend>
           {scopes.map((s, i) => <label key={s.id} className="flex items-center gap-2"><input type="radio" name="scope" data-autofocus={i === 0 || undefined} checked={scope === s.id} onChange={() => { setScope(s.id); if (!s.table && o.format === 'sql') setO({ ...o, format: 'csv' }) }} />{s.label}</label>)}
         </fieldset>
         <label className="flex flex-col gap-1"><span className="label">Format</span>
-          <select className="field" value={o.format} onChange={(e) => setO({ ...o, format: e.target.value as Format })}><option value="csv">CSV or tab-separated text</option><option value="xlsx">Excel workbook (.xlsx)</option><option value="json">JSON</option>{scopes.find((s) => s.id === scope)?.table && <option value="sql">SQL statements</option>}</select></label>
+          <select className="field" value={o.format} onChange={(e) => setO({ ...o, format: e.target.value as Format })}><option value="csv">CSV atau teks dipisah tab</option><option value="xlsx">Excel (.xlsx)</option><option value="json">JSON</option>{scopes.find((s) => s.id === scope)?.table && <option value="sql">Perintah SQL</option>}</select></label>
         {o.format === 'csv' && <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1"><span className="label">Delimiter</span>
-            <select className="field" value={o.delimiter} onChange={(e) => setO({ ...o, delimiter: e.target.value })}><option value=",">Comma</option><option value=";">Semicolon</option><option value="tab">Tab</option><option value="|">Pipe</option></select></label>
-          <label className="flex flex-col gap-1"><span className="label">Text for NULL</span><input className="field" value={o.null} placeholder="(empty field)" onChange={(e) => setO({ ...o, null: e.target.value })} /></label>
+          <label className="flex flex-col gap-1"><span className="label">Pemisah</span>
+            <select className="field" value={o.delimiter} onChange={(e) => setO({ ...o, delimiter: e.target.value })}><option value=",">Koma</option><option value=";">Titik koma</option><option value="tab">Tab</option><option value="|">Garis tegak (|)</option></select></label>
+          <label className="flex flex-col gap-1"><span className="label">Teks untuk NULL</span><input className="field" value={o.null} placeholder="(kosong)" onChange={(e) => setO({ ...o, null: e.target.value })} /></label>
         </div>}
-        {(o.format === 'csv' || o.format === 'xlsx') && box('header', 'Column names in the first row')}
-        {o.format === 'csv' && box('bom', 'Add a byte order mark, so that Excel detects UTF-8')}
-        {o.format === 'csv' && box('raw', 'Keep text that starts with = + - @ unchanged')}
-        {o.format === 'sql' && <>{box('structure', 'Table definition')}{box('data', 'Rows as INSERT statements')}</>}
+        {(o.format === 'csv' || o.format === 'xlsx') && box('header', 'Nama kolom di baris pertama')}
+        {o.format === 'csv' && box('bom', 'Tambahkan byte order mark, biar Excel mengenali UTF-8')}
+        {o.format === 'csv' && box('raw', 'Biarkan teks yang diawali = + - @ apa adanya')}
+        {o.format === 'sql' && <>{box('structure', 'Definisi tabel')}{box('data', 'Baris sebagai perintah INSERT')}</>}
         <p className="text-muted">{NOTE[o.format]}</p>
-        {o.format === 'csv' && o.raw && <p className="text-warn">A spreadsheet may run such text as a formula. Use this only for data you trust.</p>}
+        {o.format === 'csv' && o.raw && <p className="text-warn">Aplikasi spreadsheet bisa menjalankan teks seperti itu sebagai rumus. Pakai cuma untuk data yang kamu percaya.</p>}
       </div>
     </Modal>
   )

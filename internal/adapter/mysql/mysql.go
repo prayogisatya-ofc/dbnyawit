@@ -103,14 +103,14 @@ func (a *Adapter) MapError(err error) *domain.Error {
 	}
 	switch {
 	case errors.Is(err, my.ErrNoTLS):
-		e := domain.WrapError(domain.CodeTLS, err, "The server does not support encrypted connections")
-		e.Hint = "Enable TLS on the server, or explicitly turn off encryption for this profile."
+		e := domain.WrapError(domain.CodeTLS, err, "Server tidak mendukung koneksi terenkripsi")
+		e.Hint = "Nyalakan TLS di server, atau matikan enkripsi untuk profil ini."
 		return e
 	case errors.Is(err, my.ErrInvalidConn), errors.Is(err, driver.ErrBadConn), errors.Is(err, sql.ErrConnDone),
 		errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-		return domain.WrapError(domain.CodeNetwork, err, "The connection to the server was lost")
+		return domain.WrapError(domain.CodeNetwork, err, "Koneksi ke server terputus")
 	case errors.Is(err, my.ErrPktTooLarge):
-		return domain.WrapError(domain.CodeSQL, err, "The statement is larger than the server's max_allowed_packet")
+		return domain.WrapError(domain.CodeSQL, err, "Perintahnya lebih besar dari max_allowed_packet di server")
 	}
 	if e := adapter.MapCommon(err); e != nil {
 		return e
@@ -148,7 +148,7 @@ func (a *Adapter) Param(col domain.Column, text string, _ int) (string, any, err
 		}
 		u, err := strconv.ParseUint(t, 10, 64)
 		if err != nil {
-			return "", nil, domain.NewError(domain.CodeValidation, "%q is out of range", text)
+			return "", nil, domain.NewError(domain.CodeValidation, "%q di luar jangkauan", text)
 		}
 		return "?", u, nil
 	case domain.KindDecimal:

@@ -273,7 +273,7 @@ func (a *App) DuplicateProfile(id string) (domain.Profile, error) {
 	if err != nil {
 		return p, domain.AsError(err)
 	}
-	p.ID, p.Name, p.SavePassword, p.LastUsed = "", p.Name+" (copy)", false, ""
+	p.ID, p.Name, p.SavePassword, p.LastUsed = "", p.Name+" (salinan)", false, ""
 	return wrap(a.store.SaveProfile(p))
 }
 
@@ -301,11 +301,11 @@ func (a *App) login(p domain.Profile, typed Typed) (l connection.Login, err erro
 	if p.SSHHost != "" {
 		// A key may have no passphrase; the tunnel asks when it needs one.
 		if l.SSH, ok = get(sshID(p.ID), typed.SSH); !ok && p.SSHAuth != domain.SSHKey {
-			return l, domain.NewError(domain.CodeSSHPassword, "Enter the SSH password for %s@%s", p.SSHUser, p.SSHHost)
+			return l, domain.NewError(domain.CodeSSHPassword, "Masukkan password SSH untuk %s@%s", p.SSHUser, p.SSHHost)
 		}
 	}
 	if l.Password, ok = get(p.ID, typed.Password); !ok {
-		return l, domain.NewError(domain.CodePassword, "Enter the password for %s", p.User)
+		return l, domain.NewError(domain.CodePassword, "Masukkan password untuk %s", p.User)
 	}
 	return l, nil
 }
@@ -343,7 +343,7 @@ func (a *App) TrustHost(host string, port int, fingerprint string) error {
 func (a *App) ForgetHost(host string, port int) error { return plain(a.mgr.Hosts.Forget(host, port)) }
 
 func (a *App) PickKeyFile() (string, error) {
-	return wrap(a.host.OpenFile("Choose an SSH private key", "*", "All files"))
+	return wrap(a.host.OpenFile("Pilih private key SSH", "*", "Semua file"))
 }
 
 func (a *App) Disconnect(id string) { a.mgr.Disconnect(id) }
@@ -356,7 +356,7 @@ func (a *App) UnlockWrites(id, typedName string) (connection.State, error) {
 func (a *App) LockWrites(id string) (connection.State, error) { return wrap(a.mgr.Lock(id)) }
 
 func (a *App) PickCAFile() (string, error) {
-	return wrap(a.host.OpenFile("CA certificate", "*.pem;*.crt;*.cer", "Certificates"))
+	return wrap(a.host.OpenFile("Sertifikat CA", "*.pem;*.crt;*.cer", "Sertifikat"))
 }
 
 // ---- metadata ----
@@ -524,7 +524,7 @@ const MaxDiagram = 80
 // Diagram returns the structure of the named tables.
 func (a *App) Diagram(profileID, database, schema string, tables []string) ([]*domain.Structure, error) {
 	if len(tables) == 0 || len(tables) > MaxDiagram {
-		return nil, domain.NewError(domain.CodeValidation, "Choose 1 to %d tables", MaxDiagram)
+		return nil, domain.NewError(domain.CodeValidation, "Pilih 1 sampai %d tabel", MaxDiagram)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -541,7 +541,7 @@ func (a *App) Diagram(profileID, database, schema string, tables []string) ([]*d
 
 // SaveDiagram writes a picture drawn by the UI.
 func (a *App) SaveDiagram(name, svg string) (string, error) {
-	p, err := a.host.SaveFile("Export diagram", safeName(name)+".svg", "*.svg", "SVG images")
+	p, err := a.host.SaveFile("Export diagram", safeName(name)+".svg", "*.svg", "Gambar SVG")
 	if err != nil || p == "" {
 		return "", plain(err)
 	}
@@ -588,7 +588,7 @@ func (a *App) ApplyChanges(profileID string, r rowedit.Request, token string) (i
 			status = "unknown-outcome"
 		}
 	}
-	a.history(execution.HistoryEntry{ProfileID: profileID, Database: r.Ref.Database, SQL: fmt.Sprintf("-- %d grid changes in %s", len(r.Changes), r.Ref),
+	a.history(execution.HistoryEntry{ProfileID: profileID, Database: r.Ref.Database, SQL: fmt.Sprintf("-- %d perubahan lewat tabel di %s", len(r.Changes), r.Ref),
 		Status: status, StartedAt: start, DurationMS: float64(time.Since(start).Microseconds()) / 1000})
 	return n, plain(err)
 }
@@ -688,7 +688,7 @@ func (a *App) ExportQuery(profileID, database string, r ExportResult) (*transfer
 		return nil, domain.AsError(err)
 	}
 	if j.Snapshot().ProfileID != profileID || r.CSV.Format == "sql" || database == "" {
-		return nil, domain.NewError(domain.CodeValidation, "This result cannot be exported that way")
+		return nil, domain.NewError(domain.CodeValidation, "Hasil ini tidak bisa diekspor dengan cara itu")
 	}
 	path, err := a.exportPath(r.Name, r.CSV)
 	if err != nil || path == "" {
@@ -721,12 +721,12 @@ func (a *App) CopyRows(r CopyRequest) (string, error) {
 		return "", domain.AsError(err)
 	}
 	if r.From < 0 || r.To >= len(rows) || r.From > r.To || len(r.Columns) == 0 || (r.To-r.From+1)*len(r.Columns) > 100_000 {
-		return "", domain.NewError(domain.CodeValidation, "Select 1 to 100,000 cells")
+		return "", domain.NewError(domain.CodeValidation, "Pilih 1 sampai 100.000 sel")
 	}
 	use := make([]domain.ResultColumn, len(r.Columns))
 	for i, k := range r.Columns {
 		if k < 0 || k >= len(cols) {
-			return "", domain.NewError(domain.CodeValidation, "Unknown column")
+			return "", domain.NewError(domain.CodeValidation, "Kolom tidak dikenal")
 		}
 		use[i] = cols[k]
 	}
@@ -788,7 +788,7 @@ func (a *App) SaveCell(jobID string, result, row, col int) (string, error) {
 		return "", domain.AsError(err)
 	}
 	if v.Null || v.Truncated {
-		return "", domain.NewError(domain.CodeUnsupported, "Only a value that was loaded completely can be saved")
+		return "", domain.NewError(domain.CodeUnsupported, "Cuma isi yang sudah dimuat lengkap yang bisa disimpan")
 	}
 	data, ext := []byte(v.Text), "txt"
 	if cols[col].Kind == domain.KindBinary {
@@ -797,7 +797,7 @@ func (a *App) SaveCell(jobID string, result, row, col int) (string, error) {
 		}
 		ext = "bin"
 	}
-	p, err := a.host.SaveFile("Save value", safeName(cols[col].Name)+"."+ext, "*", "All files")
+	p, err := a.host.SaveFile("Simpan isi sel", safeName(cols[col].Name)+"."+ext, "*", "Semua file")
 	if err != nil || p == "" {
 		return "", plain(err)
 	}
@@ -810,7 +810,7 @@ const MaxValueFile = 4 << 20
 // LoadValue reads a file chosen by the user as a cell value; nil when the
 // dialog was cancelled.
 func (a *App) LoadValue(binary bool) (*string, error) {
-	p, err := a.host.OpenFile("Load value from file", "*", "All files")
+	p, err := a.host.OpenFile("Ambil isi sel dari file", "*", "Semua file")
 	if err != nil || p == "" {
 		return nil, plain(err)
 	}
@@ -819,7 +819,7 @@ func (a *App) LoadValue(binary bool) (*string, error) {
 		return nil, domain.AsError(err)
 	}
 	if st.Size() > MaxValueFile {
-		return nil, domain.NewError(domain.CodeUnsupported, "Values are loaded from files up to 4 MiB")
+		return nil, domain.NewError(domain.CodeUnsupported, "Isi sel cuma bisa diambil dari file sampai 4 MiB")
 	}
 	if !binary {
 		f, err := sqlfile.Open(p, "")
@@ -851,7 +851,7 @@ func (a *App) pick(title, pattern, label string) (string, error) {
 }
 
 func (a *App) PickDataFile() (string, error) {
-	return a.pick("Import data", "*.csv;*.tsv;*.txt;*.json;*.ndjson;*.jsonl;*.xlsx", "Data files")
+	return a.pick("Import data", "*.csv;*.tsv;*.txt;*.json;*.ndjson;*.jsonl;*.xlsx", "File data")
 }
 
 func (a *App) PreviewImport(path string, s transfer.Source) (p transfer.ImportPreview, err error) {
@@ -921,7 +921,7 @@ func (a *App) RunScript(profileID string, x transfer.Script, token string) (tran
 
 const (
 	sqlPattern = "*.sql;*.txt"
-	sqlLabel   = "SQL files"
+	sqlLabel   = "File SQL"
 )
 
 func (a *App) approve(path string) {
@@ -937,7 +937,7 @@ func (a *App) allowed(path string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !a.approved[path] {
-		return domain.NewError(domain.CodePermission, "Choose the file with the file dialog first")
+		return domain.NewError(domain.CodePermission, "Pilih filenya dulu lewat dialog file")
 	}
 	return nil
 }
@@ -945,7 +945,7 @@ func (a *App) allowed(path string) error {
 // PickSQLFile returns "" when the dialog was cancelled. The path is approved
 // for OpenSQLFile, also when a first attempt needs an encoding.
 func (a *App) PickSQLFile() (string, error) {
-	return a.pick("Open SQL file", sqlPattern, sqlLabel)
+	return a.pick("Buka file SQL", sqlPattern, sqlLabel)
 }
 
 func (a *App) OpenSQLFile(path, encoding string) (*sqlfile.File, error) {
@@ -967,7 +967,7 @@ func (a *App) OpenSQLFile(path, encoding string) (*sqlfile.File, error) {
 // dialog was cancelled.
 func (a *App) SaveSQLFile(f sqlfile.File, overwrite bool) (*sqlfile.File, error) {
 	if f.Path == "" {
-		p, err := a.host.SaveFile("Save SQL file", safeName(strings.TrimSuffix(f.Name, ".sql"))+".sql", "*.sql", sqlLabel)
+		p, err := a.host.SaveFile("Simpan file SQL", safeName(strings.TrimSuffix(f.Name, ".sql"))+".sql", "*.sql", sqlLabel)
 		if err != nil || p == "" {
 			return nil, plain(err)
 		}
@@ -1039,7 +1039,7 @@ func (a *App) ExportProfiles() (string, error) {
 	for i := range ps {
 		ps[i].ID, ps[i].LastUsed, ps[i].SavePassword = "", "", false
 	}
-	p, err := a.host.SaveFile("Export connections", "dbnyawit-connections.json", "*.json", "JSON files")
+	p, err := a.host.SaveFile("Export koneksi", "dbnyawit-connections.json", "*.json", "File JSON")
 	if err != nil || p == "" {
 		return "", plain(err)
 	}
@@ -1055,7 +1055,7 @@ func (a *App) ExportProfiles() (string, error) {
 
 // ImportProfiles adds the profiles of an exported file. Existing ones stay.
 func (a *App) ImportProfiles() (int, error) {
-	p, err := a.host.OpenFile("Import connections", "*.json", "JSON files")
+	p, err := a.host.OpenFile("Import koneksi", "*.json", "File JSON")
 	if err != nil || p == "" {
 		return 0, plain(err)
 	}
@@ -1065,7 +1065,7 @@ func (a *App) ImportProfiles() (int, error) {
 	}
 	var x profileFile
 	if err := json.Unmarshal([]byte(f.Text), &x); err != nil || x.App != Name || x.Version != 1 {
-		return 0, domain.NewError(domain.CodeValidation, "This is not a DBNyawit connections file")
+		return 0, domain.NewError(domain.CodeValidation, "Ini bukan file koneksi DBNyawit")
 	}
 	have, err := a.store.Profiles()
 	if err != nil {
@@ -1080,7 +1080,7 @@ func (a *App) ImportProfiles() (int, error) {
 		q.ID, q.LastUsed, q.SavePassword = "", "", false
 		q.Normalize()
 		if err := q.Validate(); err != nil { // all or nothing
-			return 0, domain.NewError(domain.CodeValidation, "Connection %d (%s): %s", i+1, q.Name, domain.AsError(err).Message)
+			return 0, domain.NewError(domain.CodeValidation, "Koneksi %d (%s): %s", i+1, q.Name, domain.AsError(err).Message)
 		}
 		for n, base := 2, q.Name; used[q.Name]; n++ {
 			q.Name = fmt.Sprintf("%s (%d)", base, n)
@@ -1099,12 +1099,12 @@ func (a *App) ImportProfiles() (int, error) {
 func (a *App) Diagnostics() string {
 	jobs, sessions, mem := a.exec.Counts()
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s\n%s/%s, %s\nCredential store available: %t\nJobs kept: %d (%.1f MiB), SQL sessions: %d\n", Name, Version, runtime.GOOS, runtime.GOARCH, runtime.Version(), a.secrets.Available(), jobs, float64(mem)/(1<<20), sessions)
+	fmt.Fprintf(&b, "%s %s\n%s/%s, %s\nPenyimpanan kredensial tersedia: %t\nJob tersimpan: %d (%.1f MiB), sesi SQL: %d\n", Name, Version, runtime.GOOS, runtime.GOARCH, runtime.Version(), a.secrets.Available(), jobs, float64(mem)/(1<<20), sessions)
 	for _, s := range a.mgr.States() {
 		if s.Info != nil {
-			fmt.Fprintf(&b, "Connected: %s %s, encrypted: %t, read-only: %t\n", s.Info.Product, s.Info.Version, s.Info.Encrypted, s.ReadOnly)
+			fmt.Fprintf(&b, "Tersambung: %s %s, terenkripsi: %t, hanya baca: %t\n", s.Info.Product, s.Info.Version, s.Info.Encrypted, s.ReadOnly)
 		} else if s.Error != nil {
-			fmt.Fprintf(&b, "Connection error: %s %d\n", s.Error.Code, s.Error.EngineCode)
+			fmt.Fprintf(&b, "Error koneksi: %s %d\n", s.Error.Code, s.Error.EngineCode)
 		}
 	}
 	return b.String()

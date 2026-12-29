@@ -45,7 +45,7 @@ func Classify(src string, d domain.Dialect) Info {
 	}
 	for _, t := range toks {
 		if t.kind == tBad {
-			return Info{Class: Unknown, Reason: "unterminated " + t.what}
+			return Info{Class: Unknown, Reason: t.what + " tidak ditutup"}
 		}
 	}
 	if d == domain.DialectTSQL {
@@ -74,20 +74,20 @@ func topWords(src string, toks []token) []string {
 func destructive(verb string, top []string) string {
 	switch verb {
 	case "DROP":
-		what := "an object"
+		what := "sebuah objek"
 		if len(top) > 1 {
 			what = strings.ToLower(top[1])
 		}
-		return "DROP permanently removes " + what
+		return "DROP menghapus permanen " + what
 	case "TRUNCATE":
-		return "TRUNCATE removes every row in the table"
+		return "TRUNCATE menghapus semua baris di tabel"
 	case "DELETE", "UPDATE":
 		if !contains(top, "WHERE") && !contains(top, "JOIN") && !contains(top, "LIMIT") && !contains(top, "TOP") {
-			return verb + " without WHERE affects every row in the table"
+			return verb + " tanpa WHERE kena ke semua baris di tabel"
 		}
 	case "ALTER":
 		if contains(top, "DROP") {
-			return "ALTER … DROP permanently removes part of the object"
+			return "ALTER … DROP menghapus permanen sebagian objek"
 		}
 	}
 	return ""
@@ -96,10 +96,10 @@ func destructive(verb string, top []string) string {
 func classifyMySQL(src string, toks []token) Info {
 	for i, t := range toks {
 		if t.kind == tExecComment {
-			return Info{Class: Unknown, Reason: "contains an executable comment (/*! … */)"}
+			return Info{Class: Unknown, Reason: "berisi komentar yang bisa dijalankan (/*! … */)"}
 		}
 		if t.is(src, ';') && i < len(toks)-1 {
-			return Info{Class: Unknown, Reason: "contains more than one statement"}
+			return Info{Class: Unknown, Reason: "berisi lebih dari satu perintah"}
 		}
 	}
 	i := 0
@@ -107,7 +107,7 @@ func classifyMySQL(src string, toks []token) Info {
 		i++
 	}
 	if i == len(toks) {
-		return Info{Class: Unknown, Reason: "unrecognized statement"}
+		return Info{Class: Unknown, Reason: "perintah tidak dikenali"}
 	}
 	verb := toks[i].word(src)
 	top := topWords(src, toks)
@@ -128,11 +128,11 @@ func classifyMySQL(src string, toks []token) Info {
 	info := Info{Verb: verb, Destructive: destructive(verb, top)}
 	read := func() Info {
 		if contains(all, "INTO") {
-			return Info{Class: Unknown, Verb: verb, Reason: "SELECT … INTO writes a file or variable"}
+			return Info{Class: Unknown, Verb: verb, Reason: "SELECT … INTO menulis ke file atau variabel"}
 		}
 		for i := 0; i+1 < len(all); i++ {
 			if all[i] == "FOR" && all[i+1] == "UPDATE" {
-				return Info{Class: Unknown, Verb: verb, Reason: "FOR UPDATE takes write locks"}
+				return Info{Class: Unknown, Verb: verb, Reason: "FOR UPDATE mengunci baris untuk ditulis"}
 			}
 		}
 		info.Class, info.Single = Read, true
@@ -169,27 +169,27 @@ func classifyMySQL(src string, toks []token) Info {
 			u := strings.TrimLeft(w, "@")
 			if u == "GLOBAL" || u == "PERSIST" || u == "PERSIST_ONLY" || u == "PASSWORD" || u == "TRANSACTION" || u == "ROLE" || u == "DEFAULT" ||
 				strings.HasPrefix(u, "TRANSACTION_") || strings.HasPrefix(u, "TX_") || u == "STATEMENT" {
-				info.Class, info.Reason = Unknown, "SET "+u+" changes more than a session preference"
+				info.Class, info.Reason = Unknown, "SET "+u+" mengubah lebih dari sekadar preferensi sesi"
 			}
 		}
 	case "BEGIN", "START", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE":
 		info.Class = Transaction
 		if contains(all, "WRITE") || (verb == "START" && !contains(all, "TRANSACTION")) {
-			info.Class, info.Reason = Unknown, "requests write access"
+			info.Class, info.Reason = Unknown, "meminta akses tulis"
 		}
 	case "INSERT", "UPDATE", "DELETE", "REPLACE", "LOAD", "IMPORT":
 		info.Class = Write
 	case "CREATE", "ALTER", "DROP", "TRUNCATE", "RENAME", "GRANT", "REVOKE", "OPTIMIZE", "REPAIR", "INSTALL", "UNINSTALL":
 		info.Class = DDL
 	default:
-		info.Class, info.Reason = Unknown, "side effects of "+orStatement(verb)+" cannot be determined"
+		info.Class, info.Reason = Unknown, "efek samping "+orStatement(verb)+" tidak bisa dipastikan"
 	}
 	return info
 }
 
 func orStatement(v string) string {
 	if v == "" {
-		return "this statement"
+		return "perintah ini"
 	}
 	return v
 }
@@ -232,7 +232,7 @@ func classifyTSQL(src string, toks []token) Info {
 			selects++
 		}
 		if w == "NEXT" && next == "VALUE" {
-			info.Reason, worst = "NEXT VALUE FOR advances a sequence", Unknown
+			info.Reason, worst = "NEXT VALUE FOR memajukan sequence", Unknown
 			continue
 		}
 		c, bad := tsqlWrites[w]
@@ -248,7 +248,7 @@ func classifyTSQL(src string, toks []token) Info {
 			if info.Verb != w && c != Unknown {
 				info.Verb = w
 			}
-			info.Reason = "contains " + w
+			info.Reason = "berisi " + w
 		}
 		// ON DELETE CASCADE, WHEN MATCHED THEN DELETE and module bodies are not
 		// standalone DELETE/UPDATE statements.
@@ -278,7 +278,7 @@ func classifyTSQL(src string, toks []token) Info {
 		info.Class = Transaction
 	default:
 		// A batch may start with a bare procedure name.
-		info.Reason = "side effects of " + orStatement(first) + " cannot be determined"
+		info.Reason = "efek samping " + orStatement(first) + " tidak bisa dipastikan"
 	}
 	return info
 }

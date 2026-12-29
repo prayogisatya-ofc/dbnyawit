@@ -65,8 +65,8 @@ func (c *Conn) AcquireSession(ctx context.Context) (*sql.Conn, error) {
 	c.mu.Lock()
 	if c.sessions >= c.Profile.MaxConns-1 {
 		c.mu.Unlock()
-		e := domain.NewError(domain.CodeValidation, "All %d sessions of this connection are in use", c.Profile.MaxConns-1)
-		e.Hint = "Close a SQL tab, or raise the pool limit in the connection's Advanced tab."
+		e := domain.NewError(domain.CodeValidation, "Semua %d sesi di koneksi ini lagi dipakai", c.Profile.MaxConns-1)
+		e.Hint = "Tutup salah satu tab SQL, atau naikkan maksimal koneksi di tab Lanjutan."
 		return nil, e
 	}
 	c.sessions++
@@ -169,7 +169,7 @@ func dial(ctx context.Context, p domain.Profile, l Login, hosts *sshtunnel.Hosts
 		_ = db.Close()
 		e := a.MapError(err)
 		if ctx.Err() == context.DeadlineExceeded {
-			e = domain.WrapError(domain.CodeTimeout, err, "The server did not respond within %d seconds", p.ConnectTimeout)
+			e = domain.WrapError(domain.CodeTimeout, err, "Server tidak menjawab dalam %d detik", p.ConnectTimeout)
 		}
 		return fail(e)
 	}
@@ -212,7 +212,7 @@ func (m *Manager) Connect(ctx context.Context, p domain.Profile, l Login) (State
 	m.mu.Lock()
 	if m.states[p.ID].Status == Connecting {
 		m.mu.Unlock()
-		return State{}, domain.NewError(domain.CodeConflict, "Already connecting")
+		return State{}, domain.NewError(domain.CodeConflict, "Lagi menyambung")
 	}
 	if c := m.conns[p.ID]; c != nil {
 		s := m.states[p.ID]
@@ -244,7 +244,7 @@ func (m *Manager) Get(profileID string) (*Conn, error) {
 	if c := m.conns[profileID]; c != nil {
 		return c, nil
 	}
-	return nil, domain.NewError(domain.CodeNetwork, "Not connected")
+	return nil, domain.NewError(domain.CodeNetwork, "Belum tersambung")
 }
 
 func (m *Manager) Disconnect(profileID string) {
@@ -288,7 +288,7 @@ func (m *Manager) Unlock(profileID, typedName string) (State, error) {
 		return State{}, err
 	}
 	if typedName != c.Profile.Name {
-		return State{}, domain.NewError(domain.CodeValidation, "The name does not match %q", c.Profile.Name)
+		return State{}, domain.NewError(domain.CodeValidation, "Namanya tidak cocok dengan %q", c.Profile.Name)
 	}
 	until := time.Now().Add(UnlockFor)
 	c.mu.Lock()

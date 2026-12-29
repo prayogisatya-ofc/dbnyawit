@@ -105,7 +105,7 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
 
   const startEdit = (r: number, c: number, typed?: string) => {
     if (!edit) return
-    const why = edit.state(r) === 'deleted' ? 'belongs to a row that will be deleted' : edit.locked(view[c]!)
+    const why = edit.state(r) === 'deleted' ? 'ada di baris yang bakal dihapus' : edit.locked(view[c]!)
     if (why) return toast('info', `${columns[c]!.name} ${why}.`)
     const v = cell(r, c)
     if (v === undefined) return
@@ -141,7 +141,7 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
   const copySelection = async (header: boolean) => {
     if (!sel) return
     const { top, bottom, left, right } = rangeOf(sel)
-    if ((bottom - top + 1) * (right - left + 1) > MAX_COPY) return toast('warning', `Select at most ${MAX_COPY.toLocaleString()} cells to copy, or export to CSV.`)
+    if ((bottom - top + 1) * (right - left + 1) > MAX_COPY) return toast('warning', `Pilih maksimal ${MAX_COPY.toLocaleString('id-ID')} sel buat disalin, atau export ke CSV.`)
     try {
       const out: (string | null)[][] = []
       while (out.length <= bottom - top) {
@@ -163,7 +163,7 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
           out.push(line)
         }
       }
-      copy(tsv(out, header ? columns.slice(left, right + 1).map((c) => c.name) : null), out.length === 1 && left === right ? 'Value' : 'Selection')
+      copy(tsv(out, header ? columns.slice(left, right + 1).map((c) => c.name) : null), out.length === 1 && left === right ? 'Isi sel' : 'Pilihan')
     } catch (e) {
       showError(e)
     }
@@ -172,9 +172,9 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
   const copyAs = async (format: 'csv' | 'json' | 'insert') => {
     if (!sel) return
     const { top, bottom, left, right } = rangeOf(sel)
-    if (bottom >= loadedRows || picked().some((r) => edit?.state(r))) return toast('info', 'Save or discard the changes in these rows first.')
+    if (bottom >= loadedRows || picked().some((r) => edit?.state(r))) return toast('info', 'Simpan atau buang dulu perubahan di baris ini.')
     try {
-      copy(await api.copyRows({ jobId, result, from: top, to: bottom, columns: view.slice(left, right + 1), format, profileId: source?.profileId ?? '', ref: source?.ref ?? null }), 'Selection')
+      copy(await api.copyRows({ jobId, result, from: top, to: bottom, columns: view.slice(left, right + 1), format, profileId: source?.profileId ?? '', ref: source?.ref ?? null }), 'Pilihan')
     } catch (e) {
       showError(e)
     }
@@ -186,11 +186,11 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
     const swap = (d: number) => { const v = [...view]; [v[c], v[c + d]] = [v[c + d]!, v[c]!]; change(v) }
     const hidden = all.map((_, i) => i).filter((i) => !view.includes(i))
     showMenu(e.clientX, e.clientY, [
-      { label: 'Copy name', run: () => copy(columns[c]!.name, 'Name') }, null,
-      { label: 'Hide column', disabled: view.length === 1, run: () => change(view.filter((_, i) => i !== c)) },
-      { label: 'Move left', disabled: c === 0, run: () => swap(-1) }, { label: 'Move right', disabled: c === view.length - 1, run: () => swap(1) },
-      { label: 'Reset columns', run: () => { change(all.map((_, i) => i)); setWidths(all.map(guess)) } },
-      ...(hidden.length ? [null, ...hidden.slice(0, 20).map((i) => ({ label: `Show ${all[i]!.name || '(no name)'}`, run: () => change([...view, i]) }))] : []),
+      { label: 'Salin nama', run: () => copy(columns[c]!.name, 'Nama') }, null,
+      { label: 'Sembunyikan kolom', disabled: view.length === 1, run: () => change(view.filter((_, i) => i !== c)) },
+      { label: 'Geser ke kiri', disabled: c === 0, run: () => swap(-1) }, { label: 'Geser ke kanan', disabled: c === view.length - 1, run: () => swap(1) },
+      { label: 'Kembalikan kolom', run: () => { change(all.map((_, i) => i)); setWidths(all.map(guess)) } },
+      ...(hidden.length ? [null, ...hidden.slice(0, 20).map((i) => ({ label: `Tampilkan ${all[i]!.name || '(tanpa nama)'}`, run: () => change([...view, i]) }))] : []),
     ])
   }
 
@@ -218,19 +218,19 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
   }
 
   const menu = (x: number, y: number) => showMenu(x, y, [
-    { label: 'Copy', hint: 'Ctrl+C', run: () => void copySelection(false) },
-    { label: 'Copy with column names', hint: 'Ctrl+Shift+C', run: () => void copySelection(true) },
-    { label: 'Copy rows', run: () => { if (sel) { setSel({ ...sel, c0: 0, c1: columns.length - 1 }); setTimeout(() => box.current?.focus()) } toast('info', 'Whole rows selected. Press Ctrl+C to copy them.') } },
-    ...(['csv', 'json', 'insert'] as const).map((f) => ({ label: `Copy as ${{ csv: 'CSV', json: 'JSON', insert: 'INSERT statements' }[f]}`, disabled: !sel || (f === 'insert' && !source), run: () => void copyAs(f) })),
+    { label: 'Salin', hint: 'Ctrl+C', run: () => void copySelection(false) },
+    { label: 'Salin dengan nama kolom', hint: 'Ctrl+Shift+C', run: () => void copySelection(true) },
+    { label: 'Salin baris', run: () => { if (sel) { setSel({ ...sel, c0: 0, c1: columns.length - 1 }); setTimeout(() => box.current?.focus()) } toast('info', 'Seluruh baris terpilih. Tekan Ctrl+C buat menyalinnya.') } },
+    ...(['csv', 'json', 'insert'] as const).map((f) => ({ label: `Salin sebagai ${{ csv: 'CSV', json: 'JSON', insert: 'perintah INSERT' }[f]}`, disabled: !sel || (f === 'insert' && !source), run: () => void copyAs(f) })),
     null,
-    { label: 'View value', hint: 'Enter', run: () => sel && setViewing({ row: sel.r1, col: sel.c1 }) },
-    { label: 'View row', hint: 'Shift+Enter', disabled: !sel || sel.r1 >= loadedRows, run: () => sel && setRecord(sel.r1) },
+    { label: 'Lihat isi', hint: 'Enter', run: () => sel && setViewing({ row: sel.r1, col: sel.c1 }) },
+    { label: 'Lihat baris', hint: 'Shift+Enter', disabled: !sel || sel.r1 >= loadedRows, run: () => sel && setRecord(sel.r1) },
     ...(edit && sel ? [null,
-      { label: 'Edit', hint: 'F2', disabled: !!edit.locked(view[sel.c1]!), why: `${columns[sel.c1]!.name} ${edit.locked(view[sel.c1]!)}`, run: () => startEdit(sel.r1, sel.c1) },
-      { label: 'Set NULL', disabled: !!edit.locked(view[sel.c1]!), run: () => picked().forEach((r) => edit.set(r, view[sel.c1]!, null, rowOf(r))) },
-      { label: 'Duplicate row', run: () => edit.duplicate(sel.r1, rowOf(sel.r1)) },
-      { label: sel.r0 === sel.r1 ? 'Delete row' : 'Delete rows', hint: 'Del', danger: true, run: () => edit.remove(picked(), rowOf) },
-      { label: 'Undo changes in row', disabled: picked().every((r) => !edit.state(r)), run: () => edit.revert(picked()) }] : []),
+      { label: 'Ubah', hint: 'F2', disabled: !!edit.locked(view[sel.c1]!), why: `${columns[sel.c1]!.name} ${edit.locked(view[sel.c1]!)}`, run: () => startEdit(sel.r1, sel.c1) },
+      { label: 'Jadikan NULL', disabled: !!edit.locked(view[sel.c1]!), run: () => picked().forEach((r) => edit.set(r, view[sel.c1]!, null, rowOf(r))) },
+      { label: 'Gandakan baris', run: () => edit.duplicate(sel.r1, rowOf(sel.r1)) },
+      { label: sel.r0 === sel.r1 ? 'Hapus baris' : 'Hapus baris', hint: 'Del', danger: true, run: () => edit.remove(picked(), rowOf) },
+      { label: 'Batalkan perubahan di baris', disabled: picked().every((r) => !edit.state(r)), run: () => edit.revert(picked()) }] : []),
   ])
 
   const point = (e: MouseEvent, r: number, c: number) => {
@@ -259,7 +259,7 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
 
   return (
     <>
-      <div ref={box} role="grid" tabIndex={0} aria-label="Results" aria-rowcount={rowCount} aria-colcount={columns.length} onKeyDown={onKey}
+      <div ref={box} role="grid" tabIndex={0} aria-label="Hasil" aria-rowcount={rowCount} aria-colcount={columns.length} onKeyDown={onKey}
         aria-activedescendant={sel ? `${jobId}-${result}-${sel.r1}-${sel.c1}` : undefined}
         className="h-full overflow-auto bg-panel font-mono text-[12px] relative outline-none"
         onContextMenu={(e) => { e.preventDefault(); if (rowCount) menu(e.clientX, e.clientY) }}>
@@ -271,7 +271,7 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
               <div key={v.key} role="columnheader" aria-sort={s ? (s.desc ? 'descending' : 'ascending') : undefined} title={`${c.name}\n${c.type}`}
                 onContextMenu={(e) => columnMenu(e, v.index)} className="absolute top-0 h-full border-r border-line flex items-center font-semibold" style={{ left: v.start + NUM, width: v.size }}>
                 <button className="flex-1 min-w-0 h-full px-2 text-left flex items-center gap-1" tabIndex={-1} disabled={!onSort} onClick={(e) => onSort?.(c.name, e.shiftKey)}>
-                  <span className="truncate">{c.name || '(no name)'}</span><span className="text-muted font-normal truncate text-[11px]">{c.type}</span>
+                  <span className="truncate">{c.name || '(tanpa nama)'}</span><span className="text-muted font-normal truncate text-[11px]">{c.type}</span>
                   {s && (s.desc ? <ArrowDown size={12} className="shrink-0 text-accent" /> : <ArrowUp size={12} className="shrink-0 text-accent" />)}
                 </button>
                 <div className="w-1.5 h-full cursor-col-resize hover:bg-accent shrink-0" aria-hidden onPointerDown={(e) => { e.preventDefault(); resize(v.index, e.clientX) }}
@@ -291,7 +291,7 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
                 const val = cell(r.index, v.index), k = columns[v.index]!.kind
                 const picked = sel && inRange(sel, r.index, v.index)
                 if (editing?.row === r.index && editing.col === v.index) return (
-                  <input key="edit" autoFocus aria-label={`Edit ${columns[v.index]!.name}`} spellCheck={false} className="absolute top-0 h-full px-2 bg-panel z-[5] select-text" style={{ left: v.start + NUM, width: Math.max(v.size, 140), outline: '2px solid var(--accent)' }}
+                  <input key="edit" autoFocus aria-label={`Ubah ${columns[v.index]!.name}`} spellCheck={false} className="absolute top-0 h-full px-2 bg-panel z-[5] select-text" style={{ left: v.start + NUM, width: Math.max(v.size, 140), outline: '2px solid var(--accent)' }}
                     value={editing.text} onChange={(e) => setEditing({ ...editing, text: e.target.value })} onBlur={() => endEdit(true)}
                     onKeyDown={(e) => { if (e.key === 'Enter') endEdit(true, 1) ; else if (e.key === 'Escape') endEdit(false); else if (e.key === 'Tab') endEdit(true, 0, e.shiftKey ? -1 : 1); else { e.stopPropagation(); return } e.preventDefault(); e.stopPropagation() }} />
                 )

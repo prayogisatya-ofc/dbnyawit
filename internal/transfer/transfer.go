@@ -34,13 +34,13 @@ type Options struct {
 func (o Options) Extension() (ext, label string) {
 	switch o.Format {
 	case "json":
-		return "json", "JSON files"
+		return "json", "File JSON"
 	case "xlsx":
-		return "xlsx", "Excel workbooks"
+		return "xlsx", "File Excel"
 	case "sql":
-		return "sql", "SQL files"
+		return "sql", "File SQL"
 	}
-	return "csv", "CSV files"
+	return "csv", "File CSV"
 }
 
 type Status struct {
@@ -179,11 +179,11 @@ func newWriter(w io.Writer, cols []domain.ResultColumn, o Options, t *Target, st
 		return newXLSX(w, cols, o, st), nil
 	case "sql":
 		if t == nil {
-			return nil, domain.NewError(domain.CodeUnsupported, "Only tables can be exported as SQL")
+			return nil, domain.NewError(domain.CodeUnsupported, "Cuma tabel yang bisa diekspor sebagai SQL")
 		}
 		return newSQL(w, cols, o, t, st)
 	}
-	return nil, domain.NewError(domain.CodeValidation, "Unknown format %q", o.Format)
+	return nil, domain.NewError(domain.CodeValidation, "Format %q tidak dikenal", o.Format)
 }
 
 // export writes through a temporary file, so that a failed or cancelled
@@ -227,7 +227,7 @@ func (s *Service) Buffered(path, source string, cols []domain.ResultColumn, data
 	}
 	for _, i := range rows {
 		if i < 0 || i >= len(data) {
-			return Status{}, domain.NewError(domain.CodeValidation, "The selected rows are no longer available")
+			return Status{}, domain.NewError(domain.CodeValidation, "Baris yang dipilih sudah tidak tersedia")
 		}
 	}
 	return s.export(path, source, func(t task, open func([]domain.ResultColumn, Options, *Target) (rowWriter, error)) (rowWriter, error) {
@@ -331,7 +331,7 @@ func unique(names []string) []string {
 	out := make([]string, len(names))
 	for i, n := range names {
 		if n == "" {
-			n = "column"
+			n = "kolom"
 		}
 		k := n
 		for j := 2; seen[strings.ToLower(k)]; j++ {

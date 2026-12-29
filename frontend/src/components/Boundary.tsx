@@ -10,10 +10,10 @@ export class Boundary extends Component<{ name: string; onClose?: () => void; ch
     return (
       <div role="alert" className={onClose ? 'fixed inset-0 z-40 grid place-items-center bg-black/40' : 'p-6'}>
         <div className="max-w-lg p-4 bg-panel border border-line rounded-md">
-          <p className="font-semibold">{name} could not be shown</p>
+          <p className="font-semibold">{name} gagal ditampilkan</p>
           <p className="text-danger select-text my-2 break-words">{this.state.error}</p>
-          <p className="text-muted mb-3">This is a fault in DBNyawit. Your other tabs are not affected.</p>
-          <button className="btn" onClick={() => { this.setState({ error: '' }); onClose?.() }}>{onClose ? 'Close' : 'Try again'}</button>
+          <p className="text-muted mb-3">Ini salahnya DBNyawit. Tab kamu yang lain tetap aman.</p>
+          <button className="btn" onClick={() => { this.setState({ error: '' }); onClose?.() }}>{onClose ? 'Tutup' : 'Coba lagi'}</button>
         </div>
       </div>
     )

@@ -9,8 +9,8 @@ const inline = (t: string): ReactNode[] => t.split(/(\*\*[^*]+\*\*|`[^`]+`)/).ma
 
 export function Guide() {
   return (
-    <Modal title="User guide" width={760} onClose={() => openTool(null)} footer={<button className="btn btn-primary" data-autofocus onClick={() => openTool(null)}>Close</button>}>
-      <div lang="id" className="h-[60vh] overflow-auto select-text leading-relaxed" tabIndex={0} aria-label="User guide text">
+    <Modal title="Panduan" width={760} onClose={() => openTool(null)} footer={<button className="btn btn-primary" data-autofocus onClick={() => openTool(null)}>Tutup</button>}>
+      <div lang="id" className="h-[60vh] overflow-auto select-text leading-relaxed" tabIndex={0} aria-label="Isi panduan">
         {guide.split('\n').filter((l) => l.trim() && !l.startsWith('# ')).map((l, i) =>
           l.startsWith('### ') ? <h4 key={i} className="font-semibold mt-3 mb-1">{l.slice(4)}</h4>
           : l.startsWith('## ') ? <h3 key={i} className="font-semibold text-base mt-5 mb-1">{l.slice(3)}</h3>

@@ -28,7 +28,7 @@ function Body({ t }: { t: Tool }) {
     case 'guide': return <Suspense><Guide /></Suspense>
     case 'report': return <Report t={t.transfer} />
     case 'plan': return (
-      <Modal title="Estimated plan" width={1100} onClose={() => openTool(null)} footer={<button className="btn btn-primary" data-autofocus onClick={() => openTool(null)}>Close</button>}>
-        <InfoTable t={t.table} label="Estimated plan" /><p className="text-muted mt-2">{t.table.note}</p></Modal>)
+      <Modal title="Perkiraan plan" width={1100} onClose={() => openTool(null)} footer={<button className="btn btn-primary" data-autofocus onClick={() => openTool(null)}>Tutup</button>}>
+        <InfoTable t={t.table} label="Perkiraan plan" /><p className="text-muted mt-2">{t.table.note}</p></Modal>)
   }
 }

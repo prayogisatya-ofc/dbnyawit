@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(node -p "require('./wails.json').info.productVersion")
-label="${1:-$version}"   # for example 1.0.0-rc.1
+label="${1:-$version}"   # for example 1.0.0-rc.2
 ld="-s -w -X dbnyawit/internal/app.Version=$label"
 out=dist; rm -rf "$out"; mkdir -p "$out"
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
@@ -16,7 +16,7 @@ node scripts/licenses.cjs "$out/THIRD_PARTY_LICENSES.txt"
 go build -tags "webkit2_41 production desktop" -trimpath -ldflags "$ld" -o build/bin/dbnyawit .
 r="$work/deb"
 install -Dm755 build/bin/dbnyawit "$r/usr/bin/dbnyawit"
-install -Dm644 build/appicon.png "$r/usr/share/icons/hicolor/512x512/apps/dbnyawit.png"
+for s in 16 24 32 48 64 128 256 512; do install -Dm644 build/linux/icons/$s.png "$r/usr/share/icons/hicolor/${s}x$s/apps/dbnyawit.png"; done
 install -Dm644 build/linux/dbnyawit.desktop "$r/usr/share/applications/dbnyawit.desktop"
 install -Dm644 "$out/THIRD_PARTY_LICENSES.txt" "$r/usr/share/doc/dbnyawit/copyright"
 install -Dm644 docs/user-guide.md "$r/usr/share/doc/dbnyawit/user-guide.md"
@@ -31,9 +31,9 @@ Priority: optional
 Installed-Size: $(du -sk "$r/usr" | cut -f1)
 Depends: libc6 (>= 2.34), libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0
 Recommends: gnome-keyring | kwalletmanager
-Description: Lightweight client for MySQL, MariaDB and SQL Server
- Local-first desktop application with a SQL editor, table editing, a table
- designer, and import and export. Sends no telemetry.
+Description: Client ringan untuk MySQL, MariaDB, dan SQL Server
+ Aplikasi desktop dengan editor SQL, pengubah isi tabel, perancang tabel,
+ serta import dan export. Data tetap di komputer sendiri, tanpa telemetri.
 C
 dpkg-deb --root-owner-group --build "$r" "$out/dbnyawit_${label}_amd64.deb" >/dev/null
 t="$work/dbnyawit-$label"; mkdir "$t"

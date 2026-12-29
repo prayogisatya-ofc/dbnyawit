@@ -21,9 +21,9 @@ type Table struct {
 
 const maxRows = 2000
 
-const mssqlSessions = `SELECT s.session_id AS [Session], s.login_name AS [Login], s.host_name AS [Client], s.program_name AS [Program], DB_NAME(COALESCE(r.database_id, p.dbid)) AS [Database],
-	COALESCE(r.status, s.status) AS [Status], r.command AS [Command], CONVERT(decimal(18,1), r.total_elapsed_time / 1000.0) AS [Running s], NULLIF(r.blocking_session_id, 0) AS [Blocked by],
-	r.wait_type AS [Wait], s.open_transaction_count AS [Open tx], CONVERT(nvarchar(1000), t.text) AS [SQL]
+const mssqlSessions = `SELECT s.session_id AS [Sesi], s.login_name AS [Login], s.host_name AS [Client], s.program_name AS [Program], DB_NAME(COALESCE(r.database_id, p.dbid)) AS [Database],
+	COALESCE(r.status, s.status) AS [Status], r.command AS [Perintah], CONVERT(decimal(18,1), r.total_elapsed_time / 1000.0) AS [Jalan (dtk)], NULLIF(r.blocking_session_id, 0) AS [Diblokir oleh],
+	r.wait_type AS [Menunggu], s.open_transaction_count AS [Transaksi terbuka], CONVERT(nvarchar(1000), t.text) AS [SQL]
 	FROM sys.dm_exec_sessions s LEFT JOIN sys.dm_exec_requests r ON r.session_id = s.session_id
 	LEFT JOIN sys.sysprocesses p ON p.spid = s.session_id AND p.ecid = 0
 	OUTER APPLY sys.dm_exec_sql_text(r.sql_handle) t WHERE s.is_user_process = 1 ORDER BY s.session_id`
@@ -37,9 +37,9 @@ func Sessions(ctx context.Context, c *connection.Conn) (Table, error) {
 		return Table{}, c.Adapter.MapError(err)
 	}
 	defer conn.Close()
-	q, note := "SHOW FULL PROCESSLIST", "Without the PROCESS privilege only your own sessions are listed. Time is in seconds."
+	q, note := "SHOW FULL PROCESSLIST", "Tanpa hak PROCESS, yang muncul cuma sesimu sendiri. Waktu dalam detik."
 	if c.Profile.Engine.Dialect() == domain.DialectTSQL {
-		q, note = mssqlSessions, "Without the VIEW SERVER STATE permission only your own session is listed."
+		q, note = mssqlSessions, "Tanpa izin VIEW SERVER STATE, yang muncul cuma sesimu sendiri."
 	}
 	r, err := conn.QueryContext(ctx, q)
 	if err != nil {
@@ -83,10 +83,10 @@ func Explain(ctx context.Context, c *connection.Conn, database, text string, cur
 	i := sqlscript.Classify(u.Text, d)
 	// EXPLAIN ANALYZE and version comments would execute the statement.
 	if d == domain.DialectMySQL && (i.Class == sqlscript.Unknown || !explainable[i.Verb]) {
-		return Table{}, domain.NewError(domain.CodeUnsupported, "Only SELECT, INSERT, UPDATE, DELETE and REPLACE have an estimated plan")
+		return Table{}, domain.NewError(domain.CodeUnsupported, "Perkiraan plan cuma ada untuk SELECT, INSERT, UPDATE, DELETE, dan REPLACE")
 	}
 	if c.ReadOnly() && !i.AllowedReadOnly() {
-		return Table{}, domain.NewError(domain.CodeReadOnly, "%s is read-only, so only plans of reading statements are available", c.Profile.Name)
+		return Table{}, domain.NewError(domain.CodeReadOnly, "%s hanya baca, jadi plan cuma tersedia untuk perintah yang membaca data", c.Profile.Name)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
@@ -115,7 +115,7 @@ func Explain(ctx context.Context, c *connection.Conn, database, text string, cur
 	if err != nil {
 		return t, err
 	}
-	t.Note = "Estimated plan. The statement was not run."
+	t.Note = "Ini perkiraan plan. Perintahnya tidak dijalankan."
 	if d == domain.DialectTSQL {
 		keep := map[string]bool{"StmtText": true, "EstimateRows": true, "EstimateIO": true, "EstimateCPU": true, "TotalSubtreeCost": true, "Warnings": true, "Argument": true}
 		t = pick(t, keep)
