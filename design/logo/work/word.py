@@ -2,10 +2,11 @@ import sys
 from fontTools.ttLib import TTFont
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
-F='/tmp/claude-0/s/047856153405/scratchpad/fonts'
+import os
+F=os.path.join(os.path.dirname(os.path.abspath(__file__)),'fonts')
 def word(font,wt,text,x,base,cap,track=0):
     """Outlines with kerning from the font; cap height in units. Returns path, end x, and the left edges."""
-    t=TTFont(f'{F}/{font}/package/files/{font}-latin-{wt}-normal.woff2'); gs=t.getGlyphSet(); cm=t.getBestCmap()
+    t=TTFont(f'{F}/{font}-latin-{wt}-normal.woff2'); gs=t.getGlyphSet(); cm=t.getBestCmap()
     s=cap/t['OS/2'].sCapHeight; kern={}
     if 'GPOS' in t:
         for lk in t['GPOS'].table.LookupList.Lookup:
