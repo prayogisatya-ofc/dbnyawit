@@ -90,6 +90,7 @@ func (s seeder) shop() error {
 		"CREATE TABLE customers (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(100) NOT NULL, email VARCHAR(200) NULL, note TEXT NULL, balance DECIMAL(20,4) NOT NULL DEFAULT 0, big_id BIGINT NOT NULL, profile JSON NULL, photo VARBINARY(64) NULL, created_at DATETIME(3) NOT NULL, UNIQUE KEY uq_email (email)) COMMENT='People who buy things'",
 		"CREATE TABLE orders (id INT AUTO_INCREMENT PRIMARY KEY, customer_id INT NOT NULL, status VARCHAR(20) NOT NULL, total DECIMAL(12,2) NOT NULL, KEY ix_status (status), CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE)",
 		"CREATE TABLE log_lines (line VARCHAR(200) NULL)",
+		"CREATE TABLE stock (item VARCHAR(40) NULL, shelf VARCHAR(10) NULL, qty INT NULL, weight DOUBLE NULL)", // no key at all
 		"CREATE TABLE empty_table (id INT PRIMARY KEY)",
 		"CREATE VIEW open_orders AS SELECT id, customer_id, total FROM orders WHERE status = 'open'",
 		"CREATE PROCEDURE add_note(IN cid INT, IN txt TEXT) UPDATE customers SET note = txt WHERE id = cid",
@@ -101,6 +102,7 @@ func (s seeder) shop() error {
 			"CREATE TABLE orders (id INT IDENTITY PRIMARY KEY, customer_id INT NOT NULL, status NVARCHAR(20) NOT NULL, total DECIMAL(12,2) NOT NULL, CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE)",
 			"CREATE INDEX ix_status ON orders (status)",
 			"CREATE TABLE log_lines (line NVARCHAR(200) NULL)",
+			"CREATE TABLE stock (item NVARCHAR(40) NULL, shelf NVARCHAR(10) NULL, qty INT NULL, weight FLOAT NULL)",
 			"CREATE TABLE empty_table (id INT PRIMARY KEY)",
 			"CREATE VIEW open_orders AS SELECT id, customer_id, total FROM orders WHERE status = 'open'",
 			"CREATE PROCEDURE add_note @cid INT, @txt NVARCHAR(MAX) AS UPDATE customers SET note = @txt WHERE id = @cid",
@@ -130,7 +132,8 @@ func (s seeder) shop() error {
 		l = append(l, fmt.Sprintf("('line %d')", i))
 	}
 	return s.do("INSERT INTO customers (name, email, note, balance, big_id, profile, photo, created_at) VALUES "+strings.Join(v, ","),
-		"INSERT INTO orders (customer_id, status, total) VALUES "+strings.Join(o, ","), "INSERT INTO log_lines (line) VALUES "+strings.Join(l, ","))
+		"INSERT INTO orders (customer_id, status, total) VALUES "+strings.Join(o, ","), "INSERT INTO log_lines (line) VALUES "+strings.Join(l, ","),
+		"INSERT INTO stock (item, shelf, qty, weight) VALUES ('Pupuk', 'A1', 10, 0.1), ('Pupuk', 'B2', 20, 0.1), ('Egrek', 'A1', 5, 2.5), ('Dodos', NULL, 7, 1.5), ('Helm', 'C3', 1, 0.3), ('Helm', 'C3', 1, 0.3)")
 }
 
 func (s seeder) big(rows, tables int) error {

@@ -20,6 +20,8 @@ export interface GridEdit {
   value: (row: number, col: number, loaded: Cell | undefined) => Cell | undefined
   state: (row: number) => '' | 'changed' | 'added' | 'deleted'
   locked: (col: number) => string
+  /** False when the row cannot be told apart yet; then runs once that is settled. */
+  ready: (row: number, then: () => void) => boolean
   set: (row: number, col: number, text: string | null, loaded: Cell[] | undefined) => void
   remove: (rows: number[], loaded: (r: number) => Cell[] | undefined) => void
   duplicate: (row: number, loaded: Cell[] | undefined) => void
@@ -103,12 +105,12 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
     return edit ? edit.value(r, view[c]!, v) : v
   }
 
-  const startEdit = (r: number, c: number, typed?: string) => {
+  const startEdit = (r: number, c: number, typed?: string, settled = false) => {
     if (!edit) return
     const why = edit.state(r) === 'deleted' ? 'ada di baris yang bakal dihapus' : edit.locked(view[c]!)
     if (why) return toast('info', `${columns[c]!.name} ${why}.`)
     const v = cell(r, c)
-    if (v === undefined) return
+    if (v === undefined || (!settled && !edit.ready(r, () => startEdit(r, c, typed, true)))) return
     // Long and multi-line text is edited in the larger window.
     const blank = v === null || (typeof v === 'object' && v.n === 0)
     if (typed === undefined && !blank && (typeof v === 'object' || /[\r\n]/.test(v))) return setViewing({ row: r, col: c })

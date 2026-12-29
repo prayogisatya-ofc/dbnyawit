@@ -46,6 +46,10 @@ type Change struct {
 type Request struct {
 	Ref     domain.ObjectRef `json:"ref"`
 	Changes []Change         `json:"changes"`
+	// Key names the columns the user chose to tell rows apart. It counts only
+	// for a table without a key of its own, and nothing proves it unique, so
+	// every row is counted before it is changed.
+	Key []string `json:"key"`
 }
 
 type Preview struct {
@@ -58,12 +62,14 @@ type Preview struct {
 type statement struct {
 	sql, check, show string
 	args, checkArgs  []any
+	chosen           []string // check also counts the rows that share this key
 }
 
 type builder struct {
-	a    adapter.Adapter
-	ms   bool
-	args []any
+	a      adapter.Adapter
+	ms     bool
+	chosen bool // the key was chosen by the user
+	args   []any
 }
 
 func (b *builder) quote(name string) (string, error) { return b.a.QuoteIdentifier(name) }
@@ -96,26 +102,27 @@ func (b *builder) literal(c domain.Column, v *string) string {
 	return "'" + strings.ReplaceAll(s, `\`, `\\`) + "'"
 }
 
-// checked reports whether the original value of a column can be compared
-// exactly. Floats and special types are left out: the key still identifies
-// the row.
-func checked(c domain.Column) bool {
-	return c.Kind != domain.KindFloat && c.Kind != domain.KindJSON && c.Kind != domain.KindUnknown && c.BaseType != "xml"
-}
-
 // where matches the key and, exactly, the given original values.
 func (b *builder) where(st *domain.Structure, key []string, orig map[string]*string, also func(string) bool) (string, string, error) {
-	var cond, show []string
 	isKey := map[string]bool{}
 	for _, k := range key {
 		isKey[k] = true
-		if v, ok := orig[k]; !ok || v == nil {
+		switch v, ok := orig[k]; {
+		case !ok && b.chosen:
+			return "", "", domain.NewError(domain.CodeValidation, "Isi kolom acuan %s di baris ini terlalu panjang buat dipakai. Pilih kolom acuan lain", k)
+		case !ok || (v == nil && !b.chosen):
 			return "", "", domain.NewError(domain.CodeValidation, "Key lengkap baris ini tidak diketahui. Refresh, lalu coba lagi")
 		}
 	}
+	return b.match(st, isKey, orig, func(c domain.Column) bool { return isKey[c.Name] || (also(c.Name) && adapter.Matchable(b.a, c)) })
+}
+
+// match compares the columns in use with their original values.
+func (b *builder) match(st *domain.Structure, isKey map[string]bool, orig map[string]*string, use func(domain.Column) bool) (string, string, error) {
+	var cond, show []string
 	for _, c := range st.Columns {
 		v, known := orig[c.Name]
-		if !known || !(isKey[c.Name] || (also(c.Name) && checked(c))) {
+		if !known || !use(c) {
 			continue
 		}
 		q, err := b.quote(c.Name)
@@ -134,7 +141,13 @@ func (b *builder) where(st *domain.Structure, key []string, orig map[string]*str
 		if err != nil {
 			return "", "", err
 		}
-		if c.Kind == domain.KindText && !isKey[c.Name] {
+		if c.Kind == domain.KindText && (b.chosen || !isKey[c.Name]) {
+			if isKey[c.Name] { // the plain comparison as well, because it can use an index
+				cond = append(cond, left+" = "+p)
+				if p, err = b.param(c, *v); err != nil {
+					return "", "", err
+				}
+			}
 			// Column collations often ignore case; a changed letter case is a change.
 			if b.ms {
 				left, p = "CONVERT(nvarchar(max), "+left+") COLLATE Latin1_General_100_BIN2", "CONVERT(nvarchar(max), "+p+")"
@@ -147,13 +160,37 @@ func (b *builder) where(st *domain.Structure, key []string, orig map[string]*str
 	return strings.Join(cond, " AND "), strings.Join(show, " AND "), nil
 }
 
-func build(a adapter.Adapter, st *domain.Structure, ch Change) (statement, error) {
+// chosenKey checks columns a user picked as row key. A table's own key wins.
+func chosenKey(a adapter.Adapter, st *domain.Structure, names []string) ([]string, error) {
+	if len(names) == 0 || len(st.RowIdentity()) > 0 {
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	for _, n := range names {
+		c, ok := st.Column(n)
+		switch {
+		case !ok:
+			return nil, domain.NewError(domain.CodeValidation, "Kolom acuan %q sudah tidak ada. Pilih lagi kolom acuannya", n)
+		case seen[n]:
+			return nil, domain.NewError(domain.CodeValidation, "Kolom acuan %s dipilih dua kali", n)
+		case !adapter.Matchable(a, c):
+			return nil, domain.NewError(domain.CodeValidation, "Kolom %s bertipe %s, jadi tidak bisa jadi acuan", n, c.Type)
+		}
+		seen[n] = true
+	}
+	return names, nil
+}
+
+func build(a adapter.Adapter, st *domain.Structure, ch Change, chosen []string) (statement, error) {
 	var out statement
 	bad := func(f string, x ...any) (statement, error) {
 		return out, domain.NewError(domain.CodeValidation, f, x...)
 	}
-	key := st.RowIdentity()
-	b := &builder{a: a, ms: a.Engine().Dialect() == domain.DialectTSQL}
+	key, byUser := st.RowIdentity(), len(chosen) > 0
+	if byUser {
+		key = chosen
+	}
+	b := &builder{a: a, ms: a.Engine().Dialect() == domain.DialectTSQL, chosen: byUser}
 	table, err := a.QuoteRef(st.Ref)
 	if err != nil {
 		return out, err
@@ -179,7 +216,7 @@ func build(a adapter.Adapter, st *domain.Structure, ch Change) (statement, error
 		set[v.Column] = v.Text
 	}
 	if ch.Kind != Insert && len(key) == 0 {
-		return out, domain.NewError(domain.CodeUnsupported, "%s tidak punya primary key atau unique key di kolom wajib, jadi tiap baris tidak bisa diubah dengan aman", st.Ref)
+		return out, domain.NewError(domain.CodeUnsupported, "%s tidak punya primary key atau unique key di kolom wajib, jadi pilih dulu kolom acuannya", st.Ref)
 	}
 	var names, exprs, shown, pairs, pairsShown []string
 	add := func() error {
@@ -224,17 +261,40 @@ func build(a adapter.Adapter, st *domain.Structure, ch Change) (statement, error
 			if len(set) == 0 {
 				return bad("Tidak ada yang diubah")
 			}
-			also = func(n string) bool { _, ok := set[n]; return ok }
+			if !byUser { // a chosen key proves little, so there the whole row must be as it was
+				also = func(n string) bool { _, ok := set[n]; return ok }
+			}
 		}
 		// The locked check and the change use the same condition.
-		c := &builder{a: a, ms: b.ms}
+		c := &builder{a: a, ms: b.ms, chosen: byUser}
 		cond, _, err := c.where(st, key, orig, also)
 		if err != nil {
 			return out, err
 		}
-		out.check, out.checkArgs = "SELECT COUNT(*) FROM "+table+" WHERE "+cond+" FOR UPDATE", c.args
+		what := "COUNT(*)"
+		if byUser {
+			// Count the rows with this key, and those among them that are unchanged.
+			c.args = nil
+			isKey := map[string]bool{}
+			for _, k := range key {
+				isKey[k] = true
+			}
+			rest, _, err := c.match(st, isKey, orig, func(x domain.Column) bool { return !isKey[x.Name] && adapter.Matchable(a, x) })
+			if err != nil {
+				return out, err
+			}
+			if cond, _, err = c.match(st, isKey, orig, func(x domain.Column) bool { return isKey[x.Name] }); err != nil {
+				return out, err
+			}
+			out.chosen = key
+			what = "COUNT(*), COUNT(*)"
+			if rest != "" {
+				what = "COUNT(*), COALESCE(SUM(CASE WHEN " + rest + " THEN 1 ELSE 0 END), 0)"
+			}
+		}
+		out.check, out.checkArgs = "SELECT "+what+" FROM "+table+" WHERE "+cond+" FOR UPDATE", c.args
 		if b.ms {
-			out.check = "SELECT COUNT(*) FROM " + table + " WITH (UPDLOCK, HOLDLOCK) WHERE " + cond
+			out.check = "SELECT " + what + " FROM " + table + " WITH (UPDLOCK, HOLDLOCK) WHERE " + cond
 		}
 		if ch.Kind == Update {
 			if err := add(); err != nil {
@@ -245,11 +305,21 @@ func build(a adapter.Adapter, st *domain.Structure, ch Change) (statement, error
 		if err != nil {
 			return out, err
 		}
+		top, limit := "", ""
+		if byUser { // no unique index stands behind the check, so the server gets a limit too
+			if b.ms {
+				top = "TOP (1) "
+			} else {
+				limit = " LIMIT 1"
+			}
+		}
 		if ch.Kind == Update {
-			out.sql = "UPDATE " + table + " SET " + strings.Join(pairs, ", ") + " WHERE " + cond
-			out.show = "UPDATE " + table + " SET " + strings.Join(pairsShown, ", ") + " WHERE " + show
+			head := "UPDATE " + top + table + " SET "
+			out.sql = head + strings.Join(pairs, ", ") + " WHERE " + cond + limit
+			out.show = head + strings.Join(pairsShown, ", ") + " WHERE " + show + limit
 		} else {
-			out.sql, out.show = "DELETE FROM "+table+" WHERE "+cond, "DELETE FROM "+table+" WHERE "+show
+			head := "DELETE " + top + "FROM " + table + " WHERE "
+			out.sql, out.show = head+cond+limit, head+show+limit
 		}
 		out.args = b.args
 	default:
@@ -270,9 +340,13 @@ func plan(c *connection.Conn, st *domain.Structure, r Request) ([]statement, err
 	if c.ReadOnly() {
 		return nil, domain.NewError(domain.CodeReadOnly, "%s hanya baca. Buka kuncinya buat menyimpan perubahan.", c.Profile.Name)
 	}
+	chosen, err := chosenKey(c.Adapter, st, r.Key)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]statement, len(r.Changes))
 	for i, ch := range r.Changes {
-		s, err := build(c.Adapter, st, ch)
+		s, err := build(c.Adapter, st, ch, chosen)
 		if err != nil {
 			return nil, err
 		}
@@ -305,8 +379,15 @@ func Review(ctx context.Context, c *connection.Conn, st *domain.Structure, r Req
 		return Preview{}, err
 	}
 	p := Preview{Token: token(c, r), Target: fmt.Sprintf("%s (%s:%d), %s", c.Profile.Name, c.Profile.Host, c.Profile.Port, st.Ref), Warnings: []string{}}
+	var chosen []string
 	for _, s := range ss {
 		p.SQL = append(p.SQL, s.show)
+		if s.chosen != nil {
+			chosen = s.chosen
+		}
+	}
+	if chosen != nil {
+		p.Warnings = append(p.Warnings, fmt.Sprintf("Tabel ini tidak punya primary key, jadi barisnya dicari lewat kolom acuan pilihanmu: %s. Kalau ada baris lain dengan acuan yang sama, penyimpanan ditolak.", strings.Join(chosen, ", ")))
 	}
 	if ok, engine := Transactional(ctx, c, st.Ref); !ok {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("Storage engine %s tidak bisa rollback. Kalau satu perubahan gagal, yang sebelumnya tetap tersimpan.", engine))
@@ -363,9 +444,16 @@ func Apply(ctx context.Context, c *connection.Conn, st *domain.Structure, r Requ
 	}
 	for i, s := range ss {
 		if s.check != "" {
-			var n int64
-			if err := tx.QueryRowContext(ctx, s.check, s.checkArgs...).Scan(&n); err != nil {
+			var n, same int64
+			into := []any{&n}
+			if s.chosen != nil {
+				into = []any{&same, &n}
+			}
+			if err := tx.QueryRowContext(ctx, s.check, s.checkArgs...).Scan(into...); err != nil {
 				return fail(i, c.Adapter.MapError(err))
+			}
+			if same > 1 {
+				return fail(i, domain.NewError(domain.CodeKeyNotUnique, "Ada %d baris dengan acuan yang sama (%s). Tambah atau ganti kolom acuannya", same, strings.Join(s.chosen, ", ")))
 			}
 			if n != 1 {
 				msg := "Baris ini sudah diubah atau dihapus orang lain sejak dimuat"

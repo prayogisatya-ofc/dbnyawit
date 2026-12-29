@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"dbnyawit/internal/adapter"
 	"dbnyawit/internal/connection"
 	"dbnyawit/internal/domain"
 )
@@ -100,6 +101,7 @@ func (s *Service) Structure(ctx context.Context, profileID string, ref domain.Ob
 		st.Key = append([]string{}, st.RowIdentity()...)
 		for i := range st.Columns {
 			st.Columns[i].Locked = st.Columns[i].Lock()
+			st.Columns[i].Matchable = adapter.Matchable(c.Adapter, st.Columns[i])
 		}
 		return st, nil
 	})

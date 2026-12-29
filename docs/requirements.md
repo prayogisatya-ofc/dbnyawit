@@ -58,7 +58,7 @@ Every requirement of the PRD with its state in 1.0.0-rc.3. All tests ran on Linu
 | DAT-06 | Tested | `TestResultCapsAndRelease` |
 | DAT-07 | Tested | Browser tests, `edits.test.ts` |
 | DAT-08 | Tested | `TestRowEdits`, browser tests |
-| DAT-09 | Tested | `TestRowEdits` |
+| DAT-09 | Tested | `TestRowEdits`, `TestRowEditsWithChosenKey`, `TestChosenKeyMatchesEveryType`, `rowkey.test.cjs` ([0008](decisions/0008-chosen-row-key.md)) |
 | DAT-10 | Tested | Browser tests. Values from files up to 4 MiB |
 | DAT-11 | Tested | Browser tests |
 | DAT-12 | Tested | Browser tests |

@@ -1,13 +1,14 @@
-import { ChevronLeft, ChevronRight, Filter as FilterIcon, MoreHorizontal, Plus, RefreshCw, Square, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Filter as FilterIcon, KeyRound, MoreHorizontal, Plus, RefreshCw, Square, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import { api, type Column, type DesignKind, type Filter, type FilterOp, type Structure } from '../../bindings/api'
 import { browse, cancelTable, copy, countRows, importInto, newSql, unlockWrites } from '../../app/actions'
-import { connected, errorText, isBusy, isFinal, patchTab, set, useApp, type Design, type TableTab } from '../../stores/app'
+import { connected, errorText, isBusy, isFinal, patchTab, set, tableKey, useApp, type Design, type TableTab } from '../../stores/app'
 import { showMenu, type MenuEntry } from '../../components/Menu'
 import { ask, CANCEL, showError, toast } from '../../stores/ui'
 import { ExportDialog } from '../results/ExportDialog'
 import { Grid, type GridEdit } from '../results/Grid'
 import { count, none, removeRows, revert, setCell, toChanges } from './edits'
+import { KeyDialog } from './KeyDialog'
 import { Elapsed } from '../sql-editor/SqlTabView'
 
 const OPS: [FilterOp, string][] = [['eq', 'sama dengan'], ['ne', 'tidak sama dengan'], ['contains', 'berisi'], ['lt', '<'], ['le', '≤'], ['gt', '>'], ['ge', '≥'], ['between', 'di antara'], ['null', 'NULL'], ['notnull', 'bukan NULL']]
@@ -58,9 +59,23 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
   const start = request.page * request.size
   const base = r?.rowCount ?? 0
   // The grid shows the table's own columns in order, so positions match.
-  const editable = !!structure && tab.ref.kind === 'table' && structure.key.length > 0 && !!r && r.columns.length === structure.columns.length && r.columns.every((c, i) => c.name === structure.columns[i]!.name)
-  const canAdd = editable || (!!structure && tab.ref.kind === 'table' && !!r && r.columns.length === structure.columns.length)
-  const edit = useMemo((): GridEdit | undefined => canAdd && structure ? {
+  const canEdit = !!structure && tab.ref.kind === 'table' && !!r && r.columns.length === structure.columns.length && r.columns.every((c, i) => c.name === structure.columns[i]!.name)
+  // Without a key of its own, the table needs columns chosen by the user.
+  const ownKey = !!structure?.key.length
+  const keyId = tableKey(tab.profileId, tab.ref)
+  const saved = useApp((s) => s.rowKeys[keyId])
+  const chosen = useMemo(() => (!ownKey && saved?.every((n) => structure?.columns.some((c) => c.name === n && c.matchable)) ? saved : []), [ownKey, saved, structure])
+  const editable = canEdit && (ownKey || chosen.length > 0)
+  const [choosing, setChoosing] = useState<{ then: (() => void)[]; problem?: string } | null>(null)
+  const edit = useMemo((): GridEdit | undefined => {
+    if (!canEdit || !structure) return undefined
+    const ready = (row: number, then: () => void) => {
+      if (row >= base || editable) return true
+      setChoosing((c) => ({ then: [...(c?.then ?? []), then] }))
+      return false
+    }
+    return {
+    ready,
     added: edits.added.length,
     value: (row, col, loaded) => {
       if (row >= base) { const v = edits.added[row - base]?.get(col); return v === undefined ? { p: structure.columns[col]!.default !== null || structure.columns[col]!.locked ? '(default)' : '', n: 0 } : v }
@@ -69,8 +84,8 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
     },
     state: (row) => (row >= base ? 'added' : edits.deleted.has(row) ? 'deleted' : edits.changed.has(row) ? 'changed' : ''),
     locked: (col) => structure.columns[col]!.locked,
-    set: (row, col, text, loaded) => { if (row >= base || editable) setEdits((e) => setCell(e, base, row, col, text, loaded)); else toast('info', 'Baris di tabel tanpa unique key tidak bisa diubah di sini.') },
-    remove: (rows, loaded) => { if (editable) setEdits((e) => removeRows(e, base, rows, loaded)); else toast('info', 'Baris di tabel tanpa unique key tidak bisa dihapus di sini.') },
+    set: (row, col, text, loaded) => { const run = () => setEdits((e) => setCell(e, base, row, col, text, loaded)); if (ready(row, run)) run() },
+    remove: (rows, loaded) => { const run = () => setEdits((e) => removeRows(e, base, rows, loaded)); if (ready(Math.min(...rows), run)) run() },
     duplicate: (row, loaded) => void (async () => {
       const m = new Map<number, string | null>()
       for (let c = 0; c < structure.columns.length; c++) {
@@ -87,11 +102,12 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
       setEdits((e) => ({ ...e, added: [...e.added, m] }))
     })().catch(showError),
     revert: (rows) => setEdits((e) => revert(e, base, rows)),
-  } : undefined, [canAdd, editable, structure, edits, base, jobId])
+    }
+  }, [canEdit, editable, structure, edits, base, jobId])
 
   const apply = async () => {
     if (!structure) return
-    const req = { ref: tab.ref, changes: toChanges(edits, structure) }
+    const req = { ref: tab.ref, changes: toChanges(edits, structure), key: chosen }
     setApplying(true)
     try {
       const p = await api.reviewChanges(tab.profileId, req)
@@ -108,7 +124,8 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
       browse(tabId)
     } catch (e) {
       const x = e as { code?: string }
-      if (x.code === 'read-only') { if (await unlockWrites(tab.profileId)) toast('info', 'Kunci dibuka selama 15 menit. Silakan simpan lagi.') } else showError(e)
+      if (x.code === 'key-not-unique') setChoosing({ then: [], problem: errorText(e as never) })
+      else if (x.code === 'read-only') { if (await unlockWrites(tab.profileId)) toast('info', 'Kunci dibuka selama 15 menit. Silakan simpan lagi.') } else showError(e)
     } finally {
       setApplying(false)
     }
@@ -124,12 +141,13 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
         <button className="tool" title="Refresh (F5)" disabled={isBusy(job)} onClick={() => browse(tab.id)}><RefreshCw size={14} />Refresh</button>
         <button className="tool" aria-pressed={filtering} disabled={!structure} onClick={() => setFiltering(!filtering)}><FilterIcon size={14} />Saring{request.filters.length > 0 && ` (${request.filters.length})`}</button>
         <button className="tool" disabled={!shown || !r?.rowCount} onClick={() => setExporting(true)}>Export…</button>{tab.ref.kind === 'table' && <button className="tool" onClick={() => importInto(tab.profileId, tab.ref)}>Import…</button>}
-        {canAdd && <button className="tool" disabled={!shown} onClick={() => setEdits((e) => ({ ...e, added: [...e.added, new Map()] }))}><Plus size={14} />Tambah baris</button>}
+        {canEdit && <button className="tool" disabled={!shown} onClick={() => setEdits((e) => ({ ...e, added: [...e.added, new Map()] }))}><Plus size={14} />Tambah baris</button>}
         {pending > 0 && <><button className="btn btn-primary" disabled={applying} onClick={() => void apply()}>Cek dan simpan ({pending})…</button><button className="btn" disabled={applying} onClick={() => setEdits(none())}>Buang</button></>}
         {isBusy(job) && <button className="tool" onClick={() => cancelTable(tab.id)}><Square size={12} />Stop</button>}
         <span className="flex-1" />
-        {structure && tab.ref.kind === 'table' && !structure.key.length && <span className="badge border-line text-muted" title="Tanpa primary key atau unique key, tiap baris tidak bisa dikenali dengan aman.">Baris hanya bisa dibaca</span>}
-        {tab.unstable && <span className="text-warn px-2" title="Kalau datanya berubah, baris bisa muncul dua kali atau terlewat antarhalaman.">Tanpa unique key: urutan halaman tidak dijamin</span>}
+        {canEdit && !ownKey && <button className="tool max-w-60" disabled={applying} title={chosen.length ? `Baris dicari lewat: ${chosen.join(', ')}. Klik buat menggantinya.` : 'Tabel ini tidak punya primary key. Pilih kolom acuan supaya barisnya bisa diubah.'}
+          onClick={() => setChoosing({ then: [] })}><KeyRound size={14} className="shrink-0" /><span className="truncate">{chosen.length ? `Acuan: ${chosen.join(', ')}` : 'Pilih kolom acuan…'}</span></button>}
+        {tab.unstable && <span className="text-warn px-2 truncate min-w-0" title="Tanpa unique key: urutan halaman tidak dijamin. Kalau datanya berubah, baris bisa muncul dua kali atau terlewat antarhalaman.">Tanpa unique key: urutan halaman tidak dijamin</span>}
         <button className="tool px-1.5" aria-label="Halaman sebelumnya" disabled={request.page === 0 || isBusy(job)} onClick={() => browse(tab.id, { page: request.page - 1 })}><ChevronLeft size={16} /></button>
         <span className="tabular-nums whitespace-nowrap">{r && shown ? (r.rowCount ? `${(start + 1).toLocaleString('id-ID')}–${(start + r.rowCount).toLocaleString('id-ID')}` : '0') : '…'}{total !== null && ` dari ${BigInt(total).toLocaleString('id-ID')}`}</span>
         <button className="tool px-1.5" aria-label="Halaman berikutnya" disabled={!more || isBusy(job)} onClick={() => browse(tab.id, { page: request.page + 1 })}><ChevronRight size={16} /></button>
@@ -143,6 +161,12 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
           : <p className="p-4 text-muted">{request.filters.length ? 'Tidak ada baris yang cocok dengan saringan.' : request.page ? 'Sudah tidak ada baris lagi.' : 'Tabel ini kosong.'}</p>)}
         {isBusy(job) && <p className="p-4 text-muted">Memuat… <Elapsed job={job!} /></p>}
       </div>
+      {choosing && structure && r && job && <KeyDialog columns={structure.columns} jobId={job.id} rowCount={r.rowCount} initial={chosen} problem={choosing.problem} onClose={() => setChoosing(null)} onChoose={(key) => {
+        set((s) => ({ rowKeys: { ...s.rowKeys, [keyId]: key } }))
+        const { then } = choosing
+        setChoosing(null)
+        setTimeout(() => then.forEach((f) => f())) // after the dialog has given the focus back
+      }} />}
       {exporting && r && <ExportDialog onClose={() => setExporting(false)} scopes={[
         { id: 'table', table: tab.ref.kind === 'table', label: request.filters.length ? 'Semua baris yang cocok dengan saringan, dibaca dari server' : 'Seluruh tabel, dibaca dari server', start: (o) => api.exportTable(tab.profileId, request, o) },
         { id: 'page', label: `Halaman ini (${r.rowCount.toLocaleString('id-ID')} baris)`, start: (csv) => api.exportResult({ jobId: job!.id, result: 0, rows: null, name: tab.title, csv }) },

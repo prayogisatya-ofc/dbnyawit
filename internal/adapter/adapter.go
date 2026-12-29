@@ -89,6 +89,14 @@ type Dialect interface {
 	Contains(quoted string, text string, n int) (string, any)
 }
 
+// Matchable reports whether the shown value of a column can be compared
+// exactly. Floats and special types cannot.
+func Matchable(d interface {
+	Comparable(domain.Column, string) string
+}, c domain.Column) bool {
+	return c.Kind != domain.KindFloat && c.Kind != domain.KindJSON && c.Kind != domain.KindUnknown && c.BaseType != "xml" && d.Comparable(c, "x") != ""
+}
+
 type Catalog interface {
 	Databases(ctx context.Context, db *sql.DB) ([]string, error)
 	Schemas(ctx context.Context, db *sql.DB, database string) ([]string, error)

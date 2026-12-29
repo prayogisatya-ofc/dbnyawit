@@ -242,7 +242,7 @@ module.exports = (engine) => {
     await page.getByRole('button', { name: 'Refresh' }).click()
     await cell(h, 'Theirs').waitFor()
     await item(h, 'log_lines').first().dblclick()
-    await page.getByText('Baris hanya bisa dibaca').waitFor()
+    await page.getByRole('button', { name: 'Pilih kolom acuan…' }).waitFor()
     await page.keyboard.press('Control+w')
     await page.getByRole('tab', { name: /^Query/ }).last().click()
   })

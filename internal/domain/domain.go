@@ -308,6 +308,9 @@ type Column struct {
 	Computed bool    `json:"computed"`
 	Comment  string  `json:"comment"`
 	Locked   string  `json:"locked"` // why the grid cannot write it, or empty
+	// Matchable says that a value shown in the grid finds exactly the same value
+	// again, so the user may choose the column to tell rows apart.
+	Matchable bool `json:"matchable"`
 }
 
 // Lock explains why a column cannot be written through the grid.
@@ -415,6 +418,7 @@ const (
 	CodeReadOnly     Code = "read-only"
 	CodeConfirm      Code = "confirmation-required"
 	CodeConflict     Code = "conflict"
+	CodeKeyNotUnique Code = "key-not-unique" // the columns a user chose as row key match several rows
 	CodePassword     Code = "password-required"
 	CodeSSHPassword  Code = "ssh-password-required"
 	CodeHostKey      Code = "ssh-host-unknown"

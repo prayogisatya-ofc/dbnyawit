@@ -33,7 +33,7 @@ export interface DbObject { name: string; kind: ObjectKind; comment: string }
 export interface ObjectRef { database: string; schema: string; name: string; kind: ObjectKind }
 export interface Column {
   name: string; ordinal: number; type: string; baseType: string; kind: Kind; length: number; precision: number; scale: number
-  nullable: boolean; default: string | null; identity: boolean; computed: boolean; comment: string; locked: string
+  nullable: boolean; default: string | null; identity: boolean; computed: boolean; comment: string; locked: string; matchable: boolean
 }
 export interface Index { name: string; unique: boolean; primary: boolean; type: string; columns: string[]; included: string[]; partial: boolean }
 export interface ForeignKey { name: string; columns: string[]; refSchema: string; refTable: string; refColumns: string[]; onUpdate: string; onDelete: string }
@@ -74,7 +74,7 @@ export interface DesignOp {
 }
 export interface EditValue { column: string; text: string | null }
 export interface Change { kind: 'insert' | 'update' | 'delete'; original: EditValue[]; set: EditValue[] }
-export interface EditRequest { ref: ObjectRef; changes: Change[] }
+export interface EditRequest { ref: ObjectRef; changes: Change[]; key: string[] } // key: chosen by the user for a table without its own
 export interface EditPreview { token: string; target: string; sql: string[]; warnings: string[] }
 export interface ExportOptions { format: 'csv' | 'json' | 'xlsx' | 'sql'; delimiter: string; header: boolean; null: string; bom: boolean; raw: boolean; structure: boolean; data: boolean }
 export interface Problem { line: number; text: string }

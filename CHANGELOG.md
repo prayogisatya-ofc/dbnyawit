@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.4, 2026-12-29
 
+- Rows of a table without a primary key or unique key can be changed. The first edit asks which columns tell the rows apart. The choice lasts until DBNyawit closes and does not touch the table. A key that fits several rows is refused when saving.
 - The source code is released under the MIT licence.
 - Fixed: a dialog opened right after closing a SQL tab could lose the keyboard to the editor behind it, so that typing changed the SQL text.
 - The frontend builds on Windows: two modules differed from others only in the case of their names.

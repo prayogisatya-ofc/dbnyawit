@@ -23,6 +23,7 @@ export interface AppState {
   editing: Partial<Profile> | null // connection dialog
   designing: Design | null
   metadataVersion: Record<string, number>
+  rowKeys: Record<string, string[]> // columns chosen to tell rows apart, by tableKey; never saved
 }
 
 export const defaults: Settings = {
@@ -32,7 +33,7 @@ export const defaults: Settings = {
 
 export const useApp = create<AppState>(() => ({
   ready: false, version: '', os: '', canSavePassword: false, settings: defaults, profiles: [], conns: {}, recent: [],
-  tabs: [], active: '', transfers: [], editing: null, designing: null, metadataVersion: {},
+  tabs: [], active: '', transfers: [], editing: null, designing: null, metadataVersion: {}, rowKeys: {},
 }))
 
 export const get = useApp.getState
@@ -41,6 +42,7 @@ export const set = useApp.setState
 export function patchTab(id: string, patch: Partial<SqlTab> | Partial<TableTab>) {
   set((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? ({ ...t, ...patch } as Tab) : t)) }))
 }
+export const tableKey = (profileId: string, r: ObjectRef) => JSON.stringify([profileId, r.database, r.schema, r.name])
 export const activeTab = (s: AppState): Tab | undefined => s.tabs.find((t) => t.id === s.active)
 export const connected = (s: AppState, profileId: string) => s.conns[profileId]?.status === 'connected'
 

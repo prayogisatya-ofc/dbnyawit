@@ -49,7 +49,11 @@ DBNyawit itu aplikasi desktop buat MySQL, MariaDB, dan SQL Server. Semua data ap
 - Klik dua kali sebuah tabel buat membuka datanya. Halaman, saringan, dan urutan dikerjakan server.
 - Ubah sel dengan klik dua kali atau `F2`, tandai baris buat dihapus dengan `Delete`, dan tambah baris dengan `Tambah baris`. Belum ada yang tersimpan sampai kamu tekan `Cek dan simpan`.
 - Semua perubahan disimpan sekaligus atau tidak sama sekali. Kalau orang lain sudah mengubah baris yang sama, penyimpanan ditolak.
-- Tabel tanpa primary key atau unique key cuma bisa dibaca.
+- Tabel tanpa primary key atau unique key juga bisa diubah. Begitu kamu mengubah atau menghapus baris, DBNyawit minta kamu memilih kolom acuan, yaitu kolom yang isinya membedakan tiap baris.
+  - Pilihan itu berlaku sampai DBNyawit ditutup, dan bisa diganti lewat tombol `Acuan` di atas tabel. Struktur tabel di server tidak diubah.
+  - Waktu menyimpan, DBNyawit menghitung dulu baris yang acuannya sama. Kalau lebih dari satu, tidak ada yang disimpan dan kamu diminta memilih lagi.
+  - Dua baris yang isinya persis sama tidak bisa dibedakan, jadi tidak bisa diubah dari sini. Pakai SQL buat itu.
+  - Tanpa index di kolom acuan, server harus membaca seluruh tabel untuk tiap baris yang disimpan dan bisa menguncinya sebentar. Hati-hati di tabel besar yang sedang dipakai orang lain.
 - Tab `Struktur` menampilkan kolom, index, foreign key, check constraint, dan trigger. Perubahan struktur selalu menampilkan SQL-nya dulu.
 - MySQL dan MariaDB langsung menyimpan tiap perintah DDL. Perubahan struktur di sana tidak bisa di-rollback.
 
