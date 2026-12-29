@@ -176,10 +176,11 @@ module.exports = (engine) => {
     await cell(h, 'NULL').waitFor()
     await run("BEGIN TRANSACTION; UPDATE customers SET note = 'tx2' WHERE id = 7;".replace('BEGIN TRANSACTION', ms ? 'BEGIN TRANSACTION' : 'START TRANSACTION'), 'Control+Shift+Enter')
     await page.getByText('Transaksi terbuka').waitFor()
+    const tabs = await page.locator('.tab').count()
     await page.keyboard.press('Control+w')
     await page.getByRole('dialog', { name: /Simpan perubahan/ }).getByRole('button', { name: 'Jangan simpan' }).click()
     await page.getByRole('dialog', { name: 'Transaksi masih terbuka' }).getByRole('button', { name: 'Commit' }).click()
-    await page.getByRole('dialog').waitFor({ state: 'detached' })
+    await page.waitForFunction((n) => document.querySelectorAll('.tab').length < n, tabs) // the tab closes after the commit
     await page.keyboard.press('Control+n')
     await run('SELECT note FROM customers WHERE id = 7')
     await cell(h, 'tx2').waitFor()
@@ -451,9 +452,9 @@ module.exports = (engine) => {
       ['Salin sebagai CSV', "id,name,big,nothing\n1,it's,9007199254740993,\n"],
       ['Salin sebagai perintah INSERT', ms ? "INSERT INTO table_name ([id], [name], [big], [nothing]) VALUES\n(1, N'it''s', 9007199254740993, NULL);\nGO\n" : "INSERT INTO table_name (`id`, `name`, `big`, `nothing`) VALUES\n(1, 'it''s', 9007199254740993, NULL);\n"],
     ]) {
-      await menu(name)
       let got
-      for (let i = 0; i < 30 && got !== want; i++) { got = await clip(); await page.waitForTimeout(50) }
+      // The journeys run side by side and share one clipboard, so copy again if the other one was faster.
+      for (let i = 0; i < 30 && got !== want; i++) { if (i % 10 === 0) await menu(name); got = await clip(); await page.waitForTimeout(50) }
       assert.equal(got, want)
     }
     await menu('Lihat baris')
