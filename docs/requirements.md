@@ -1,6 +1,6 @@
 # Requirement checklist
 
-Every requirement of the PRD with its state in 1.0.0-rc.3. All tests ran on Linux. 84 are tested, 3 are partial and 4 are not built, 3 of those because the PRD places them after 1.0.
+Every requirement of the PRD with its state in 1.0.0-rc.4. All tests ran on Linux. 84 are tested, 3 are partial and 4 are not built, 3 of those because the PRD places them after 1.0.
 
 | ID | State | Evidence and limits |
 | --- | --- | --- |

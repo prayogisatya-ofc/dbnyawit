@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(node -p "require('./wails.json').info.productVersion")
-label="${1:-$version}"   # for example 1.0.0-rc.3
+label="${1:-$version}"   # for example 1.0.0-rc.4
 ld="-s -w -X dbnyawit/internal/app.Version=$label"
 out=dist; rm -rf "$out"; mkdir -p "$out"
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
