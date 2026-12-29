@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"encoding/csv"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -176,6 +177,14 @@ func TestScriptsAndContext(t *testing.T) {
 	})
 }
 
+// waits tells how long the server takes for a wait of one second. CI once saw
+// WAITFOR come back at once; this shows whether the server or the client did it.
+func (r *rig) waits() string {
+	at := time.Now()
+	s := r.run("waits", r.pick("WAITFOR DELAY '00:00:01'", "SELECT SLEEP(1)"))
+	return fmt.Sprintf("; a wait of 1 s: %s after %v", s.State, time.Since(at))
+}
+
 func TestCancelAndTimeout(t *testing.T) {
 	each(t, func(p *domain.Profile) { p.QueryTimeout = 2 }, func(t *testing.T, r *rig) {
 		long := r.pick("WAITFOR DELAY '00:00:20'", "SELECT SUM(SQRT(a.a + b.a + c.a + d.a)) FROM big a, big b, big c, big d")
@@ -213,7 +222,7 @@ func TestCancelAndTimeout(t *testing.T) {
 		}
 		s = r.run("a", long)
 		if s.State != execution.Failed || s.Error.Code != domain.CodeTimeout {
-			t.Errorf("timeout: %s %+v", s.State, s.Error)
+			t.Errorf("timeout: %s after %.0f ms: %+v%s", s.State, s.ElapsedMS, s.Error, r.waits())
 		}
 	})
 }
@@ -366,7 +375,7 @@ func TestConnectionLoss(t *testing.T) {
 			go func() { time.Sleep(700 * time.Millisecond); cut() }()
 			s := r.run("a", r.pick("WAITFOR DELAY '00:00:03'; INSERT INTO lost VALUES (1)", "INSERT INTO lost SELECT SLEEP(3)"))
 			if s.State != execution.UnknownOutcome || s.Error.Code != domain.CodeUnknown || s.Session.Open {
-				t.Fatalf("lost write: %s %+v %+v", s.State, s.Error, s.Session)
+				t.Fatalf("lost write: %s after %.0f ms: %+v %+v%s", s.State, s.ElapsedMS, s.Error, s.Session, r.waits())
 			}
 			t.Log(s.Error.Message)
 			time.Sleep(3500 * time.Millisecond)

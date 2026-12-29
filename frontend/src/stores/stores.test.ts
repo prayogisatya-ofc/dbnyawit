@@ -16,6 +16,12 @@ describe('job events', () => {
     expect(state('t')).toBe('completed')
     expect(state('other')).toBeUndefined()
   })
+  it('keeps a final state that came early when an older event overtakes the reply', () => {
+    applyJob(job('5', 'completed'))
+    applyJob(job('5', 'running'))
+    adoptJob('t', 'job', job('5', 'queued'))
+    expect(state('t')).toBe('completed')
+  })
   it('ignores late events of an older job and out-of-order events', () => {
     adoptJob('t', 'job', job('2', 'queued'))
     adoptJob('t', 'job', job('3', 'running'))

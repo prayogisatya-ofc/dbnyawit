@@ -14,7 +14,7 @@ module.exports = (engine) => {
   let broken = ''
   const step = (name, f) => test(name, { timeout: 60000 }, async () => {
     if (broken) assert.fail(`not run: "${broken}" failed`)
-    try { await f(); assert.deepEqual(h.problems, []) } catch (e) { broken = process.env.DBN_E2E_KEEP_GOING ? '' : name; await h.shot(`${engine}-${name.replace(/\W+/g, '-')}`).catch(() => {}); throw e }
+    try { await f(); assert.deepEqual(h.problems, []) } catch (e) { broken = process.env.DBN_E2E_KEEP_GOING ? '' : name; await h.shot(`${engine}-${name.replace(/\W+/g, '-')}`).catch(() => {}); e.message += await h.notices(); throw e }
   })
   const run = async (sql, keys = 'Control+Enter') => { await type(h, sql); await page.keyboard.press(keys) }
   const done = (state = 'Selesai') => page.getByRole('contentinfo').getByRole('status').filter({ hasText: state }).waitFor()
@@ -245,6 +245,20 @@ module.exports = (engine) => {
     await item(h, 'log_lines').first().dblclick()
     await page.getByRole('button', { name: 'Pilih kolom acuan…' }).waitFor()
     await page.keyboard.press('Control+w')
+    await page.getByRole('tab', { name: /^Query/ }).last().click()
+  })
+
+  step('letters typed right after a jump to a far row all arrive', async () => {
+    await page.getByRole('tab', { name: /^customers/ }).click()
+    await cell(h, 'Customer 0011').click()
+    // In one go, so that nothing waits for the grid to scroll.
+    const cdp = await page.context().newCDPSession(page)
+    const press = (key, vk = 0, modifiers = 0) => ['rawKeyDown', 'keyUp'].map((type) => cdp.send('Input.dispatchKeyEvent', { type: type === 'rawKeyDown' && !vk ? 'keyDown' : type, key, modifiers, windowsVirtualKeyCode: vk, ...(type === 'rawKeyDown' && !vk ? { text: key } : {}) }))
+    await Promise.all([press('End', 35, 2), press('Home', 36), press('ArrowRight', 39), ...[...'Typed fast'].map((k) => press(k))].flat())
+    assert.equal(await page.getByLabel('Ubah name').inputValue(), 'Typed fast')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Control+Home')
+    await cell(h, 'Customer 0011').waitFor()
     await page.getByRole('tab', { name: /^Query/ }).last().click()
   })
 

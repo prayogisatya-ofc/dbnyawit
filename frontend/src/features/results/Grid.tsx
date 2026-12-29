@@ -1,4 +1,4 @@
-import { useVirtualizer } from '@tanstack/react-virtual'
+import { defaultRangeExtractor, useVirtualizer, type Range as VirtualRange } from '@tanstack/react-virtual'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { api, type Cell, type ObjectRef, type ResultColumn, type Sort } from '../../bindings/api'
@@ -66,8 +66,13 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
   const [picture, setPicture] = useState<{ columns: { name: string; right: boolean }[]; rows: (string | null)[][]; picked: { rows: number; cols: number } } | null>(null)
   const dragging = useRef(false)
 
-  const rows = useVirtualizer({ count: rowCount, getScrollElement: () => box.current, estimateSize: () => ROW, overscan: 12 })
-  const cols = useVirtualizer({ count: columns.length, getScrollElement: () => box.current, estimateSize: (i) => widths[view[i]!] ?? 120, horizontal: true, overscan: 3, scrollPaddingStart: NUM })
+  // The edited cell is always drawn. Otherwise, after a jump, letters typed before the grid has scrolled would be lost.
+  const withEdited = (at?: number) => (range: VirtualRange) => {
+    const out = defaultRangeExtractor(range)
+    return at === undefined || at >= range.count || out.includes(at) ? out : [...out, at].sort((a, b) => a - b)
+  }
+  const rows = useVirtualizer({ count: rowCount, getScrollElement: () => box.current, estimateSize: () => ROW, overscan: 12, rangeExtractor: withEdited(editing?.row) })
+  const cols = useVirtualizer({ count: columns.length, getScrollElement: () => box.current, estimateSize: (i) => widths[view[i]!] ?? 120, horizontal: true, overscan: 3, scrollPaddingStart: NUM, rangeExtractor: withEdited(editing?.col) })
   useEffect(() => { cols.measure() }, [widths, view, cols])
 
   const load = useCallback(async (chunk: number, total: number) => {
@@ -92,12 +97,12 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
   }, [jobId, result])
 
   const items = rows.getVirtualItems()
-  const from = Math.floor((items[0]?.index ?? 0) / CHUNK), to = Math.floor((items[items.length - 1]?.index ?? 0) / CHUNK)
+  const shown = [...new Set(items.map((i) => Math.floor(i.index / CHUNK)))].join()
   useEffect(() => {
     // While rows are still streaming in, an incomplete last chunk must be read again.
     for (const [k, v] of chunks.current) if (v !== 'loading' && v.length < Math.min(CHUNK, loadedRows - k * CHUNK)) chunks.current.delete(k)
-    for (let c = from; c <= to && c * CHUNK < loadedRows; c++) void load(c, loadedRows)
-  }, [from, to, loadedRows, load])
+    for (const c of shown ? shown.split(',').map(Number) : []) if (c * CHUNK < loadedRows) void load(c, loadedRows)
+  }, [shown, loadedRows, load])
 
   const rowOf = (r: number): Cell[] | undefined => {
     const k = chunks.current.get(Math.floor(r / CHUNK))

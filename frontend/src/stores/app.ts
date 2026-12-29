@@ -66,7 +66,8 @@ export function applyJob(j: Job) {
       patchTab(t.id, j.session && t.type === 'sql' ? { job: j, session: j.session, database: j.session.open ? j.session.database : t.database } : { job: j })
     }
   }
-  if (!found) {
+  // Messages can overtake each other, and nothing follows a final state.
+  if (!found && !(isFinal(early.get(j.id) ?? null) && !isFinal(j))) {
     early.set(j.id, j)
     if (early.size > 50) early.delete(early.keys().next().value!)
   }

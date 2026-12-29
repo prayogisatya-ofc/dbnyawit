@@ -5,7 +5,7 @@
 | Go unit tests with the race detector | `go test -race ./internal/...` | Pass |
 | Integration on nine servers | `DBN_INTEGRATION=1 go test ./tests/integration` | Pass, with `-race` |
 | Frontend unit tests, types, lint | `npm test`, `npm run typecheck`, `npm run lint` in `frontend` | Pass |
-| Browser tests on MySQL 8.4 and SQL Server 2022 | `scripts/with-keyring.sh scripts/e2e.sh` | 70 of 70 |
+| Browser tests on MySQL 8.4 and SQL Server 2022 | `scripts/with-keyring.sh scripts/e2e.sh` | 72 of 72 |
 | Release binary on a virtual display | `scripts/with-keyring.sh tests/desktop/smoke.sh` | Pass |
 | Package on clean Ubuntu 22.04 and 24.04 | `tests/desktop/install.sh` in a container | Pass: install, start, close, remove |
 | Windows build under Wine 9 | See below | Unit tests, installer and uninstaller pass; the window needs WebView2 |

@@ -45,6 +45,7 @@ async function launch({ dir, size = { width: 1280, height: 800 } } = {}) {
   const h = {
     page, data, problems, log, answer: (p) => fs.writeFileSync(answer, p),
     stop: async () => { await browser.close(); if (app.exitCode === null && app.signalCode === null) { app.kill('SIGKILL'); await new Promise((r) => app.once('exit', r)) } },
+    notices: async () => '\nNotices on screen: ' + JSON.stringify(await page.locator('.toasts > div').allInnerTexts().catch(() => [])),
     shot: async (name) => { fs.mkdirSync(out, { recursive: true }); await page.screenshot({ path: path.join(out, name + '.png') }) },
   }
   return h

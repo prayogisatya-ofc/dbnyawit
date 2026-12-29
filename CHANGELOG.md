@@ -16,6 +16,8 @@ Yang baru sejak 1.0.0-rc.5:
 - **Error bahasa manusia.** Di bawah pesan error dari server ada artinya dan cara membetulkannya. Penjelasannya sudah ada di aplikasi, jadi tidak ada yang dikirim ke internet.
 - **Rakit query.** Pilih tabel, klik tabel yang nyambung, centang kolomnya, dan `JOIN`-nya tertulis sendiri. SQL-nya terlihat terus, lengkap dengan artinya. Ada peringatan kalau angkanya bisa terhitung dobel. Tabelnya boleh dari database lain, asal di server yang sama.
 - Di editor, setelah mengetik `JOIN`, sarannya langsung lengkap sampai `ON` kalau tabelnya punya foreign key.
+- Huruf yang diketik cepat tepat setelah lompat ke baris jauh (misalnya `Ctrl+End`) tidak lagi hilang.
+- Tulisan `Memuat…` tidak lagi sesekali nyangkut padahal datanya sudah siap.
 - Dialog lebar tidak lagi terpotong di jendela kecil.
 
 ## 1.0.0-rc.5, 2026-12-29
