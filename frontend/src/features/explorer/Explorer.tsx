@@ -201,7 +201,7 @@ export function Explorer() {
         <button className="tool px-1.5" title="Koneksi baru" aria-label="Koneksi baru" onClick={() => set({ editing: {} })}><Plus size={16} /></button>
       </div>
       <div ref={box} role="tree" tabIndex={0} aria-label="Koneksi" className="flex-1 overflow-auto min-h-0 outline-none" onKeyDown={onKey}>
-        {profiles.length === 0 && <div className="p-4 text-muted">Belum ada koneksi.<button className="btn mt-3 text-fg" onClick={() => set({ editing: {} })}><Plus size={14} />Koneksi baru</button></div>}
+        {profiles.length === 0 && <div className="p-4 text-muted"><p>Belum ada koneksi.</p><button className="btn mt-3 text-fg" onClick={() => set({ editing: {} })}><Plus size={14} />Koneksi baru</button></div>}
         <div className="relative" style={{ height: virt.getTotalSize() }}>
           {virt.getVirtualItems().map((v) => {
             const r = rows[v.index]!, pad = 6 + r.depth * 14

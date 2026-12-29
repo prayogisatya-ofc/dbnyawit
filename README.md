@@ -4,7 +4,7 @@
 
 A lightweight, local-first desktop client for MySQL, MariaDB and SQL Server, for Windows and Linux. Go, Wails v2, React and TypeScript. No account, no telemetry, no network traffic except to the servers you connect to.
 
-Status: 1.0.0-rc.2. It works and is tested on Linux. **The Windows build has not been run on real Windows yet**; see [known limitations](docs/known-limitations.md).
+Status: 1.0.0-rc.3. It works and is tested on Linux. **The Windows build has not been run on real Windows yet**; see [known limitations](docs/known-limitations.md).
 
 [PRD.md](PRD.md) is the source of truth for scope. There the product still has its working name, QueryKit.
 
@@ -23,7 +23,7 @@ All release files, written to `dist/`:
 ```sh
 sudo apt install nsis
 go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.2
-scripts/package.sh 1.0.0-rc.2
+scripts/package.sh 1.0.0-rc.3
 ```
 
 ## Test

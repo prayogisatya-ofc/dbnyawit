@@ -49,7 +49,7 @@ export const CANCEL: Choice = { id: 'cancel', label: 'Batal' }
 let seq = 0
 export function toast(severity: Toast['severity'], text: string, hint?: string) {
   const id = ++seq
-  useUi.setState((s) => ({ toasts: [...s.toasts.slice(-3), { id, severity, text, hint }] }))
+  useUi.setState((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text || t.hint !== hint).slice(-3), { id, severity, text, hint }] }))
   if (severity !== 'error') setTimeout(() => dismiss(id), 6000)
 }
 export function dismiss(id: number) {

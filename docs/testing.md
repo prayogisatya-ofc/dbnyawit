@@ -18,7 +18,7 @@ The browser tests drive the real backend through the Wails development server in
 
 ```sh
 docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/tests/desktop/install.sh:/t.sh:ro" \
-  ubuntu:22.04 bash /t.sh /dist/dbnyawit_1.0.0-rc.2_amd64.deb
+  ubuntu:22.04 bash /t.sh /dist/dbnyawit_1.0.0-rc.3_amd64.deb
 ```
 
 ## To do on real Windows

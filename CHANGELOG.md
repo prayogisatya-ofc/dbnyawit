@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-rc.3, 2026-12-29
+
+- Fixed: on a scaled display, dragging the edge of the left panel stored a fraction of a pixel. From then on no setting was saved, and each attempt showed an error.
+- The same notice is shown once instead of several times.
+- The last message that was still in English is now Indonesian.
+
 ## 1.0.0-rc.2, 2026-12-29
 
 - New logo: an oil palm whose trunk is three data discs, as the application icon, in the menu bar and on the start screen. Files and usage guide in design/logo/kit.

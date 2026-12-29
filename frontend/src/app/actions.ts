@@ -144,7 +144,8 @@ let storing: Promise<unknown> = Promise.resolve()
 let changes = 0
 /** Applies settings at once and stores them in order, so that quick changes never undo each other. */
 export function changeSettings(p: Partial<Settings>): Promise<unknown> {
-  set((s) => ({ settings: { ...s.settings, ...p } }))
+  // A drag on a scaled display gives fractions of a pixel, but the store takes whole ones and refuses everything otherwise.
+  set((s) => { const settings = { ...s.settings, ...p }; return { settings: { ...settings, explorerWidth: Math.round(settings.explorerWidth) } } })
   const n = ++changes
   storing = storing.then(() => api.updateSettings(get().settings)).then((settings) => { if (n === changes) set({ settings }) }).catch(showError)
   return storing

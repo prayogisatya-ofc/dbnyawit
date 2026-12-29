@@ -126,7 +126,7 @@ export function toError(e: unknown): AppError {
 
 async function call<T>(method: string, ...args: unknown[]): Promise<T> {
   const f = window.go?.app.App[method]
-  if (!f) throw { code: 'internal', message: `The application backend is not available (${method})` } satisfies AppError
+  if (!f) throw { code: 'internal', message: `Bagian inti aplikasi tidak bisa dihubungi (${method}). Coba tutup lalu buka lagi DBNyawit.` } satisfies AppError
   try {
     return (await f(...args)) as T
   } catch (e) {

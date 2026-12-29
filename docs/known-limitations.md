@@ -1,4 +1,4 @@
-# Known limitations of 1.0.0-rc.2
+# Known limitations of 1.0.0-rc.3
 
 ## Not verified
 
