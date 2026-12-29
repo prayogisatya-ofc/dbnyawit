@@ -41,6 +41,8 @@ for (const engine of ['mysql', 'sqlserver']) {
     await page.getByLabel('Ubah item').fill('Egrek baja')
     await page.keyboard.press('Enter')
     await page.getByRole('button', { name: 'Acuan: item' }).waitFor()
+    const edge = await page.getByRole('button', { name: 'Hitung baris' }).boundingBox()
+    assert.ok(edge.x + edge.width <= 1280, 'the toolbar runs out of the window')
     const text = await save()
     assert.match(text, /kolom acuan pilihanmu: item/)
     await page.getByText('1 perubahan tersimpan.').waitFor()
