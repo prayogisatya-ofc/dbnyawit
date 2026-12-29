@@ -3,7 +3,9 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -11,11 +13,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"dbnyawit/internal/admin"
+	"dbnyawit/internal/compose"
 	"dbnyawit/internal/connection"
 	"dbnyawit/internal/credentials"
 	"dbnyawit/internal/designer"
@@ -71,6 +75,8 @@ type App struct {
 	approved map[string]bool // paths chosen by the user
 	quitting bool
 	download string // address found by CheckUpdate
+
+	undos undoList
 }
 
 // DataDir is the per-user application directory. DBNYAWIT_DATA_DIR overrides
@@ -554,6 +560,22 @@ func (a *App) SaveDiagram(name, svg string) (string, error) {
 	return wrap(p, sqlfile.WriteAtomic(p, func(f *os.File) error { _, err := f.WriteString(svg); return err }))
 }
 
+// SavePicture writes a PNG drawn by the UI.
+func (a *App) SavePicture(name, data string) (string, error) {
+	b, err := base64.StdEncoding.DecodeString(data)
+	if err != nil || !bytes.HasPrefix(b, []byte("\x89PNG\r\n\x1a\n")) {
+		return "", domain.NewError(domain.CodeValidation, "Gambarnya tidak bisa dibaca")
+	}
+	p, err := a.host.SaveFile("Simpan gambar", safeName(name)+".png", "*.png", "Gambar PNG")
+	if err != nil || p == "" {
+		return "", plain(err)
+	}
+	if filepath.Ext(p) == "" {
+		p += ".png"
+	}
+	return wrap(p, sqlfile.WriteAtomic(p, func(f *os.File) error { _, err := f.Write(b); return err }))
+}
+
 // ---- table designer ----
 
 // GenerateDDL returns statements for review; it changes nothing.
@@ -577,13 +599,33 @@ func (a *App) ReviewChanges(profileID string, r rowedit.Request) (rowedit.Previe
 	return wrap(rowedit.Review(context.Background(), c, st, r))
 }
 
-func (a *App) ApplyChanges(profileID string, r rowedit.Request, token string) (int, error) {
+// Applied tells what a save did. Undo names it for ReviewUndo; when it cannot
+// be taken back Undo is empty and Why says the reason.
+type Applied struct {
+	Count int    `json:"count"`
+	Undo  string `json:"undo"`
+	Why   string `json:"why"`
+}
+
+func (a *App) ApplyChanges(profileID string, r rowedit.Request, token string) (Applied, error) {
 	c, st, err := a.table(profileID, r.Ref)
 	if err != nil {
-		return 0, err
+		return Applied{}, err
 	}
+	res, err := a.apply(c, st, r, token, "%d perubahan lewat tabel di %s")
+	if err != nil {
+		return Applied{}, err
+	}
+	out := Applied{Count: res.Count, Why: res.Why}
+	if res.Undo != nil {
+		out.Undo = a.undos.add(server(c.Profile), res.Undo)
+	}
+	return out, nil
+}
+
+func (a *App) apply(c *connection.Conn, st *domain.Structure, r rowedit.Request, token, what string) (rowedit.Applied, error) {
 	start := time.Now()
-	n, err := rowedit.Apply(context.Background(), c, st, r, token)
+	res, err := rowedit.Apply(context.Background(), c, st, r, token)
 	status := "completed"
 	if err != nil {
 		status = "failed"
@@ -591,9 +633,122 @@ func (a *App) ApplyChanges(profileID string, r rowedit.Request, token string) (i
 			status = "unknown-outcome"
 		}
 	}
-	a.history(execution.HistoryEntry{ProfileID: profileID, Database: r.Ref.Database, SQL: fmt.Sprintf("-- %d perubahan lewat tabel di %s", len(r.Changes), r.Ref),
+	a.history(execution.HistoryEntry{ProfileID: c.Profile.ID, Database: r.Ref.Database, SQL: "-- " + fmt.Sprintf(what, len(r.Changes), r.Ref),
 		Status: status, StartedAt: start, DurationMS: float64(time.Since(start).Microseconds()) / 1000})
-	return n, plain(err)
+	return res, plain(err)
+}
+
+func (a *App) undo(profileID, id string) (*connection.Conn, *domain.Structure, *rowedit.Undo, error) {
+	c, err := a.mgr.Get(profileID)
+	if err != nil {
+		return nil, nil, nil, domain.AsError(err)
+	}
+	u := a.undos.get(id, server(c.Profile))
+	if u == nil {
+		return nil, nil, nil, domain.NewError(domain.CodeGone, "Isi lama buat simpanan ini sudah tidak ada di memori, jadi tidak bisa diurungkan lagi")
+	}
+	c, st, err := a.table(profileID, u.Request.Ref)
+	return c, st, u, err
+}
+
+// ReviewUndo shows how a save would be taken back. Nothing is executed.
+func (a *App) ReviewUndo(profileID, id string) (rowedit.Preview, error) {
+	c, st, u, err := a.undo(profileID, id)
+	if err != nil {
+		return rowedit.Preview{}, err
+	}
+	p, err := rowedit.Review(context.Background(), c, st, u.Request)
+	if err != nil {
+		return p, plain(err)
+	}
+	if u.Deletes() {
+		rel, err := a.meta.Relations(context.Background(), profileID, st.Ref.Database, true)
+		lost := []string{}
+		for _, r := range rel.Items {
+			if r.To == st.Ref && r.OnDelete != "NO ACTION" && r.OnDelete != "RESTRICT" && !slices.Contains(lost, r.From.Name) {
+				lost = append(lost, r.From.Name)
+			}
+		}
+		if err != nil || rel.Error != nil {
+			p.Warnings = append(p.Warnings, "Relasinya tidak bisa dicek. Kalau ada data di tabel lain yang ikut terhapus, data itu tidak ikut kembali.")
+		} else if len(lost) > 0 {
+			p.Warnings = append(p.Warnings, fmt.Sprintf("Baris yang dihapus bisa ikut menghapus atau mengosongkan data di %s. Data itu tidak ikut kembali.", strings.Join(lost, ", ")))
+		}
+	}
+	if slices.ContainsFunc(st.Triggers, func(t domain.Rule) bool { return !t.Disabled }) {
+		p.Warnings = append(p.Warnings, "Tabel ini punya trigger. Trigger bisa jalan lagi waktu diurungkan, dan perubahan yang dulu dibuatnya di tabel lain tidak ikut kembali.")
+	}
+	return p, nil
+}
+
+// ApplyUndo takes a save back. Rows changed by others since are refused.
+func (a *App) ApplyUndo(profileID, id, token string) (int, error) {
+	c, st, u, err := a.undo(profileID, id)
+	if err != nil {
+		return 0, err
+	}
+	res, err := a.apply(c, st, u.Request, token, "%d perubahan diurungkan di %s")
+	if err != nil {
+		if domain.AsError(err).Code == domain.CodeUnknown {
+			a.undos.drop(id) // it may have worked, and must not run twice
+		}
+		return 0, err
+	}
+	a.undos.drop(id)
+	return res.Count, nil
+}
+
+// ---- query builder ----
+
+func (a *App) Relations(profileID, database string, refresh bool) (metadata.Listing[domain.Relation], error) {
+	return wrap(a.meta.Relations(context.Background(), profileID, database, refresh))
+}
+
+// Compose writes a SELECT from the choices in the query builder.
+func (a *App) Compose(profileID string, s compose.Spec) (compose.Result, error) {
+	c, err := a.mgr.Get(profileID)
+	if err != nil {
+		return compose.Result{}, domain.AsError(err)
+	}
+	if len(s.Tables) > compose.MaxTables {
+		return compose.Result{}, domain.NewError(domain.CodeValidation, "Maksimal %d tabel", compose.MaxTables)
+	}
+	st := make([]*domain.Structure, len(s.Tables))
+	for i, t := range s.Tables {
+		if st[i], err = a.meta.Structure(context.Background(), profileID, t.Ref, false); err != nil {
+			return compose.Result{}, domain.AsError(err)
+		}
+	}
+	return wrap(compose.Build(c.Adapter, s, st))
+}
+
+// GuessJoin suggests how two tables without a foreign key may belong together.
+func (a *App) GuessJoin(profileID string, left, right domain.ObjectRef) ([]compose.Pair, error) {
+	_, l, err := a.table(profileID, left)
+	if err != nil {
+		return nil, err
+	}
+	_, r, err := a.table(profileID, right)
+	if err != nil {
+		return nil, err
+	}
+	if p, ok := compose.Guess(l, r); ok {
+		return []compose.Pair{p}, nil
+	}
+	return []compose.Pair{}, nil
+}
+
+// JoinOptions completes the word JOIN in the editor.
+func (a *App) JoinOptions(profileID, database string, used []compose.Used) ([]compose.Option, error) {
+	c, err := a.mgr.Get(profileID)
+	if err != nil {
+		return nil, domain.AsError(err)
+	}
+	rel, err := a.meta.Relations(context.Background(), profileID, database, false)
+	if err != nil {
+		return nil, domain.AsError(err)
+	}
+	return wrap(compose.Joins(c.Adapter, database, rel.Items, used))
 }
 
 // ---- export ----
@@ -1012,6 +1167,10 @@ func (a *App) ResetSettings() (workspace.Settings, error) {
 }
 
 func (a *App) History(limit int) ([]workspace.History, error) { return wrap(a.store.History(limit)) }
+
+// Activity counts statements per day since the given start of each day. The
+// interface sends local midnights, because only it knows the user's calendar.
+func (a *App) Activity(days []string) ([]workspace.Day, error) { return wrap(a.store.Activity(days)) }
 
 func (a *App) ClearHistory() error { return plain(a.store.ClearHistory()) }
 

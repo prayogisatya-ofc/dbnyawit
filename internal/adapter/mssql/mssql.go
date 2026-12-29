@@ -97,6 +97,7 @@ func (a *Adapter) MapError(err error) *domain.Error {
 		}
 		e := domain.WrapError(code, err, "%s", me.Message)
 		e.EngineCode, e.Line = int(me.Number), int(me.LineNo)
+		e.Help = adapter.Explain(domain.DialectTSQL, e.EngineCode)
 		return e
 	}
 	msg := err.Error()

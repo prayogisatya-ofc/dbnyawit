@@ -1,6 +1,6 @@
 # Requirement checklist
 
-Every requirement of the PRD with its state in 1.0.0-rc.5. All tests ran on Linux. 84 are tested, 3 are partial and 4 are not built, 3 of those because the PRD places them after 1.0.
+Every requirement of the PRD with its state in 1.0.0-rc.6. All tests ran on Linux. 84 are tested, 3 are partial and 4 are not built, 3 of those because the PRD places them after 1.0.
 
 | ID | State | Evidence and limits |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ Every requirement of the PRD with its state in 1.0.0-rc.5. All tests ran on Linu
 | DAT-05 | Tested | Browser tests |
 | DAT-06 | Tested | `TestResultCapsAndRelease` |
 | DAT-07 | Tested | Browser tests, `edits.test.ts` |
-| DAT-08 | Tested | `TestRowEdits`, browser tests |
+| DAT-08 | Tested | `TestRowEdits`, browser tests. A save can be taken back: `TestUndoSave`, `sawit.cjs` ([0010](decisions/0010-taking-back-a-save.md)) |
 | DAT-09 | Tested | `TestRowEdits`, `TestRowEditsWithChosenKey`, `TestChosenKeyMatchesEveryType`, `rowkey.test.cjs` ([0008](decisions/0008-chosen-row-key.md)) |
 | DAT-10 | Tested | Browser tests. Values from files up to 4 MiB |
 | DAT-11 | Tested | Browser tests |
@@ -95,6 +95,18 @@ Every requirement of the PRD with its state in 1.0.0-rc.5. All tests ran on Linu
 | WSP-06 | Tested | Browser tests |
 | WSP-07 | Tested | Browser tests. The guide is part of the application |
 | WSP-08 | **Not built** | The interface is Indonesian only, by request of the owner; there is no language switch |
+
+## Additions asked for by the owner
+
+Not in the PRD.
+
+| Addition | State | Evidence |
+| --- | --- | --- |
+| Taking a save back | Tested | `TestUndoSave` on nine servers, `sawit.cjs` |
+| Start screen with connections and activity | Tested | `TestActivity`, `garden.test.ts`, `sawit.cjs` |
+| Picture of a result for a chat | Tested | `picture.test.ts`, `sawit.cjs`. The clipboard was tried by hand in WebKitGTK; not on Windows |
+| Explained server errors | Tested | `TestExplainedErrors` on nine servers, `sawit.cjs` |
+| Query builder and completion after `JOIN` | Tested | `TestComposedQueries` and `TestNamesNeedNoQuotes` on nine servers, `TestGuess`, `spec.test.ts`, `sawit.cjs` |
 
 ## Acceptance cases
 

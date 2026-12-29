@@ -1,4 +1,4 @@
-# Known limitations of 1.0.0-rc.5
+# Known limitations of 1.0.0-rc.6
 
 ## Not verified
 
@@ -23,6 +23,10 @@
 
 ## Behaviour to know
 
+- "Urungkan" covers saves made in the table view, not SQL or imports. The old values are kept in memory only: up to 100 saves and 64 MiB, and 16 MiB for one save. Rows that a foreign key or trigger changed in other tables do not come back; the review says so.
+- An undone delete puts the row back with its old key. Values that the server fills in itself, such as computed columns and `rowversion`, are new.
+- The query builder writes `SELECT` with equality joins, filters combined with `AND`, and totals. Anything beyond that is written in the editor.
+- A picture for a chat holds at most 50 rows and 12 columns, and long values are shortened with an ellipsis.
 - MySQL and MariaDB commit every DDL statement. If a designer change of several statements fails halfway, the first statements stay in effect.
 - Read-only mode reduces accidents. It does not replace database permissions: a function called in a SELECT can write.
 - The files are not signed, so Windows SmartScreen will warn.

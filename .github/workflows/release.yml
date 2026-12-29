@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version without v, for example 1.0.0-rc.5'
+        description: 'Version without v, for example 1.0.0-rc.6'
         required: true
         type: string
 permissions:

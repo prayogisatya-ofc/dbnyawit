@@ -148,6 +148,7 @@ export function Explorer() {
         ...(data ? [{ label: 'Buka data', run: () => openTable(p.id, ref) }, { label: 'Struktur', run: () => openTable(p.id, ref, 'structure') }] : []),
         { label: 'Lihat definisi', run: () => openTable(p.id, ref, 'ddl') },
         ...(data ? [{ label: 'Buatkan SELECT', run: () => generate(p.id, ref, 'select') }] : []),
+        ...(ref.kind === 'table' ? [{ label: 'Rakit query dari sini…', run: () => openTool({ kind: 'compose', profileId: p.id, database: ref.database, schema: ref.schema, table: ref.name }) }] : []),
         ...(ref.kind === 'table' ? (['insert', 'update', 'delete'] as const).map((v) => ({ label: `Buatkan ${v.toUpperCase()}`, run: () => generate(p.id, ref, v) })) : []),
         null, { label: favorites.some((m) => sameMark(m, { profileId: p.id, ref })) ? 'Hapus dari favorit' : 'Jadikan favorit', run: () => toggleFavorite({ profileId: p.id, ref }) },
         { label: 'Salin nama', run: () => copy(ref.name, 'Nama') },
@@ -158,7 +159,7 @@ export function Explorer() {
     if (n.kind !== 'profile') return [
       ...(n.kind === 'database' ? [{ label: 'Tab SQL baru di sini', run: () => void newSql({ profileId: p.id, database: n.database }) }] : []), refresh,
       ...(n.kind === 'database' || n.kind === 'schema' ? [null, { label: 'Salin nama', run: () => copy(n.label, 'Nama') }] : []),
-      ...(n.kind === 'schema' || (n.kind === 'database' && !c?.info?.capabilities.schemas) ? [{ label: 'Diagram…', run: () => openTool({ kind: 'diagram', profileId: p.id, database: n.database!, schema: n.schema ?? '' }) }] : []),
+      ...(n.kind === 'schema' || (n.kind === 'database' && !c?.info?.capabilities.schemas) ? [{ label: 'Rakit query…', run: () => openTool({ kind: 'compose', profileId: p.id, database: n.database!, schema: n.schema ?? '' }) }, { label: 'Diagram…', run: () => openTool({ kind: 'diagram', profileId: p.id, database: n.database!, schema: n.schema ?? '' }) }] : []),
       ...(n.objects === 'table' ? [{ label: 'Tabel baru…', run: design('create-table') }] : []),
       ...(n.kind === 'database' && c?.info?.capabilities.schemas ? [{ label: 'Schema baru…', run: design('create-schema') }] : []),
       ...(n.kind === 'database' || n.kind === 'schema' ? [{ label: `Hapus ${n.kind}…`, danger: true, run: () => set({ designing: { profileId: p.id, kind: n.kind === 'database' ? 'drop-database' : 'drop-schema', name: n.label, ref: { database: n.database!, schema: '', name: '', kind: 'table' } } }) }] : []),

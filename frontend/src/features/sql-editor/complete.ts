@@ -42,8 +42,9 @@ export function completer(scope: () => Scope) {
     const word = ctx.matchBefore(/[\w$@#]*/)!
     const snippets = SNIPPETS[s.engine === 'sqlserver' ? 'tsql' : 'mysql']
     if (!s.live) return word.from === word.to && !ctx.explicit ? null : { from: word.from, options: snippets, validFor: /^[\w$@#]*$/ }
-    if (word.from === word.to && !ctx.explicit && ctx.state.sliceDoc(word.from - 1, word.from) !== '.') return null
     const ms = s.engine === 'sqlserver'
+    const joining = /\bjoin\s+$/i.test(ctx.state.sliceDoc(Math.max(0, word.from - 40), word.from))
+    if (word.from === word.to && !ctx.explicit && !joining && ctx.state.sliceDoc(word.from - 1, word.from) !== '.') return null
     const around = ctx.state.sliceDoc(Math.max(0, ctx.pos - 8000), Math.min(ctx.state.doc.length, ctx.pos + 8000))
     const used = sources(around)
     const objects = async (db: string, schema: string) => {
@@ -59,7 +60,13 @@ export function completer(scope: () => Scope) {
     const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
     const before = new RegExp(`(${ID})\\s*\\.\\s*$`).exec(ctx.state.sliceDoc(Math.max(0, word.from - 200), word.from))
     let options: Completion[]
-    if (before) {
+    if (joining) {
+      // Foreign keys give the whole rest of the line: table, alias and ON.
+      const named = used.filter((x) => ms ? x.parts.length < 3 || same(x.parts[0]!, s.database) : x.parts.length === 1 || same(x.parts[0]!, s.database))
+        .map((x) => ({ schema: ms ? x.parts[x.parts.length - 2] ?? '' : '', name: x.parts[x.parts.length - 1]!, alias: x.alias }))
+      const joins = named.length ? await api.joinOptions(s.profileId, s.database, named).catch(() => []) : []
+      options = [...joins.map((j): Completion => ({ label: j.label, apply: j.text, detail: j.detail, type: 'keyword', boost: 50 })), ...await objects(s.database, ms ? 'dbo' : '')]
+    } else if (before) {
       const q = bare(before[1]!)
       const hit = used.find((x) => same(x.alias, q)) ?? used.find((x) => same(x.parts[x.parts.length - 1]!, q))
       options = hit ? await columns(hit) : await objects(ms ? s.database : q, ms ? q : '')

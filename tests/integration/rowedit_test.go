@@ -39,7 +39,8 @@ func TestRowEdits(t *testing.T) {
 			if _, err := rowedit.Apply(ctx, c, st, q, "wrong"); domain.AsError(err).Code != domain.CodeConfirm {
 				t.Fatalf("unreviewed changes were accepted: %v", err)
 			}
-			return rowedit.Apply(ctx, c, st, q, p.Token)
+			res, err := rowedit.Apply(ctx, c, st, q, p.Token)
+			return res.Count, err
 		}
 		must := func(want int, ch ...rowedit.Change) {
 			t.Helper()

@@ -73,3 +73,11 @@
 /* Notices must not cover the buttons of an open window. */
 body:has([aria-modal=true]) .toasts { inset: 4px auto auto 4px; }
 body:has([aria-modal=true]) .toasts > :not(:last-child) { display: none; }
+/* Palm leaves move for a moment, then rest: this interface is painted on the CPU, and
+   endless movement took 13% of a core. Reduced motion switches every animation off. */
+.sway { transform-box: fill-box; transform-origin: 50% 85%; animation: sway 3.5s ease-in-out 2; }
+.tree:hover .sway { animation: breeze 2.5s ease-in-out infinite; }
+@keyframes sway { 25% { transform: rotate(-3deg); } 75% { transform: rotate(3deg); } }
+@keyframes breeze { 25% { transform: rotate(-3deg); } 75% { transform: rotate(3deg); } }
+.tree { cursor: pointer; outline: none; }
+.tree:hover text, .tree:focus-visible text { fill: var(--accent); text-decoration: underline; }

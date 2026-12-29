@@ -24,6 +24,7 @@ export interface AppState {
   designing: Design | null
   metadataVersion: Record<string, number>
   rowKeys: Record<string, string[]> // columns chosen to tell rows apart, by tableKey; never saved
+  undos: Record<string, string[]> // saves that can be taken back, by tableKey, latest last
 }
 
 export const defaults: Settings = {
@@ -33,7 +34,7 @@ export const defaults: Settings = {
 
 export const useApp = create<AppState>(() => ({
   ready: false, version: '', os: '', canSavePassword: false, settings: defaults, profiles: [], conns: {}, recent: [],
-  tabs: [], active: '', transfers: [], editing: null, designing: null, metadataVersion: {}, rowKeys: {},
+  tabs: [], active: '', transfers: [], editing: null, designing: null, metadataVersion: {}, rowKeys: {}, undos: {},
 }))
 
 export const get = useApp.getState
@@ -83,5 +84,5 @@ export const envLabel = (p: Profile) =>
   p.environment === 'custom' ? p.environmentName || 'CUSTOM' : { development: 'DEV', staging: 'STAGING', production: 'PRODUCTION' }[p.environment]
 
 export function errorText(e: AppError): string {
-  return [e.message, e.engineCode ? `Error ${e.engineCode}${e.sqlState ? `, SQLSTATE ${e.sqlState}` : ''}` : '', e.hint ?? ''].filter(Boolean).join('\n')
+  return [e.message, e.engineCode ? `Error ${e.engineCode}${e.sqlState ? `, SQLSTATE ${e.sqlState}` : ''}` : '', e.hint ?? '', e.help ? `Artinya: ${e.help}` : ''].filter(Boolean).join('\n')
 }

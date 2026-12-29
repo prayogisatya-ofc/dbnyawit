@@ -102,6 +102,8 @@ type Catalog interface {
 	Schemas(ctx context.Context, db *sql.DB, database string) ([]string, error)
 	Objects(ctx context.Context, db *sql.DB, database, schema string, kind domain.ObjectKind) ([]domain.Object, error)
 	Structure(ctx context.Context, db *sql.DB, ref domain.ObjectRef) (*domain.Structure, error)
+	// Relations lists the foreign keys that start or end in a database.
+	Relations(ctx context.Context, db *sql.DB, database string) ([]domain.Relation, error)
 	// Definition returns the DDL and a note about its origin or limits.
 	Definition(ctx context.Context, db *sql.DB, ref domain.ObjectRef) (ddl, note string, err error)
 }

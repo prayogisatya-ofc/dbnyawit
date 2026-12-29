@@ -1,10 +1,11 @@
 import { JOB } from '../../app/words'
-import { ChevronDown, Play, Square, StepForward } from 'lucide-react'
+import { ChevronDown, Play, Sprout, Square, StepForward } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, type Job, type Profile } from '../../bindings/api'
-import { changeSettings, cancelRun, format, goToLine, run, setTarget, transaction } from '../../app/actions'
+import { changeSettings, cancelRun, composeQuery, format, goToLine, run, setTarget, transaction } from '../../app/actions'
 import { editorOf } from '../../app/editors'
 import { showMenu } from '../../components/Menu'
+import { Plain } from '../../components/Plain'
 import { Splitter } from '../../components/Splitter'
 import { connected, errorText, isBusy, isFinal, set, useApp, type SqlTab } from '../../stores/app'
 import { duration } from '../results/cells'
@@ -105,13 +106,14 @@ function Results({ tab }: { tab: SqlTab }) {
           <div className="h-full overflow-auto p-3 font-mono text-xs select-text" role="log">
             {job.error && (
               <div className="mb-3 pb-3 border-b border-line">
-                <p className="text-danger whitespace-pre-wrap">{errorText(job.error)}</p>
+                <p className="text-danger whitespace-pre-wrap">{errorText({ ...job.error, help: undefined })}</p>
+                <Plain text={job.error.help} />
                 {!!job.error.line && <button className="btn mt-2 font-sans" onClick={() => goToLine(tab.id, job.error!.line!)}>Ke baris {job.error.line}</button>}
               </div>
             )}
-            {job.messages.map((m, i) => (
-              <p key={i} className={`whitespace-pre-wrap ${m.severity === 'error' ? 'text-danger' : m.severity === 'warning' ? 'text-warn' : ''}`}>
-                {job.units > 1 && <span className="text-muted">[{m.unit}] </span>}{m.text}{!!m.line && <span className="text-muted"> (baris {m.line})</span>}</p>
+            {job.messages.map((m, i) => (<div key={i}>
+              <p className={`whitespace-pre-wrap ${m.severity === 'error' ? 'text-danger' : m.severity === 'warning' ? 'text-warn' : ''}`}>
+                {job.units > 1 && <span className="text-muted">[{m.unit}] </span>}{m.text}{!!m.line && <span className="text-muted"> (baris {m.line})</span>}</p>{m.help && m.help !== job.error?.help && <Plain text={m.help} />}</div>
             ))}
             <p className={`mt-2 ${jobTone(job)}`}>{JOB[job.state]}{job.units > 1 && `, ${job.unitsDone} dari ${job.units} perintah`}, <Elapsed job={job} /></p>
           </div>
@@ -145,6 +147,7 @@ export function SqlTabView({ tab, active }: { tab: SqlTab; active: boolean }) {
         <span className="w-px h-5 bg-line mx-1 shrink-0" />
         <Target tab={tab} />
         <button className="tool" title="Rapikan teks yang dipilih atau semuanya (Ctrl+Shift+F)" onClick={() => format(tab.id)}>Rapikan</button>
+        <button className="tool" title="Susun SELECT dan JOIN dengan mencentang tabel dan kolom" onClick={() => composeQuery()}><Sprout size={14} />Rakit query</button>
         <span className="flex-1" />
         <Tx tab={tab} />
       </div>

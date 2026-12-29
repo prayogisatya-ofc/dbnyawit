@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"dbnyawit/internal/adapter"
 	"dbnyawit/internal/connection"
 	"dbnyawit/internal/domain"
 )
@@ -230,31 +231,7 @@ func (s *sqlWriter) end() string {
 }
 
 func (s *sqlWriter) literal(c domain.Column, v domain.Cell) string {
-	if v.Null {
-		return "NULL"
-	}
-	switch c.Kind {
-	case domain.KindInteger, domain.KindDecimal, domain.KindBool:
-		return v.Text
-	case domain.KindFloat:
-		if s.t.TSQL && !strings.ContainsAny(v.Text, "eE") {
-			return v.Text + "e0"
-		}
-		return v.Text
-	case domain.KindBinary:
-		if v.Text == "0x" && !s.t.TSQL {
-			return "''"
-		}
-		return v.Text
-	}
-	x := strings.ReplaceAll(v.Text, "'", "''")
-	if s.t.TSQL {
-		if c.Kind == domain.KindDateTime {
-			x = strings.Replace(x, " ", "T", 1) // independent of the login's date format
-		}
-		return "N'" + x + "'"
-	}
-	return "'" + strings.NewReplacer(`\`, `\\`, "\x00", `\0`, "\x1a", `\Z`).Replace(x) + "'"
+	return adapter.Literal(s.t.TSQL, c, v)
 }
 
 func (s *sqlWriter) Row(cells []domain.Cell) error {

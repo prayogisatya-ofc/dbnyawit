@@ -7,6 +7,8 @@ import { copy } from '../../app/actions'
 import { showError, toast } from '../../stores/ui'
 import { cellText, inRange, rangeOf, tsv, type Range } from './cells'
 import { CellViewer } from './CellViewer'
+import { MAX_COLS, MAX_ROWS } from './picture'
+import { PictureDialog } from './PictureDialog'
 import { RowViewer } from './RowViewer'
 
 const ROW = 26
@@ -61,6 +63,7 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
   const [sel, setSel] = useState<Range | null>(null)
   const [editing, setEditing] = useState<{ row: number; col: number; text: string } | null>(null)
   const [viewing, setViewing] = useState<{ row: number; col: number } | null>(null)
+  const [picture, setPicture] = useState<{ columns: { name: string; right: boolean }[]; rows: (string | null)[][]; picked: { rows: number; cols: number } } | null>(null)
   const dragging = useRef(false)
 
   const rows = useVirtualizer({ count: rowCount, getScrollElement: () => box.current, estimateSize: () => ROW, overscan: 12 })
@@ -140,32 +143,52 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
     cols.scrollToIndex(c1)
   }
 
+  /** Texts of a range, unsaved changes included. whole reads shortened values in full. */
+  const texts = async ({ top, bottom, left, right }: ReturnType<typeof rangeOf>, whole: boolean) => {
+    const out: (string | null)[][] = []
+    while (out.length <= bottom - top) {
+      const at = top + out.length
+      if (at >= loadedRows) {
+        out.push(columns.slice(left, right + 1).map((_, i) => { const v = cell(at, left + i) ?? null; return v !== null && typeof v === 'object' ? v.p : v }))
+        continue
+      }
+      const p = await api.readResultPage(jobId, result, at, Math.min(bottom + 1, loadedRows) - at)
+      if (p.rows.length === 0) break
+      for (const loaded of p.rows) {
+        const r = top + out.length, row = edit ? loaded.map((v, c) => edit.value(r, c, v) ?? null) : loaded
+        const line: (string | null)[] = []
+        for (let c = left; c <= right; c++) {
+          const v = row[view[c]!] ?? null
+          line.push(v !== null && typeof v === 'object' ? (whole ? (await api.readCell(jobId, result, r, view[c]!)).text : v.p + '…') : v)
+        }
+        out.push(line)
+      }
+    }
+    return out
+  }
+
   const copySelection = async (header: boolean) => {
     if (!sel) return
-    const { top, bottom, left, right } = rangeOf(sel)
+    const range = rangeOf(sel), { top, bottom, left, right } = range
     if ((bottom - top + 1) * (right - left + 1) > MAX_COPY) return toast('warning', `Pilih maksimal ${MAX_COPY.toLocaleString('id-ID')} sel buat disalin, atau export ke CSV.`)
     try {
-      const out: (string | null)[][] = []
-      while (out.length <= bottom - top) {
-        const at = top + out.length
-        if (at >= loadedRows) {
-          out.push(columns.slice(left, right + 1).map((_, i) => { const v = cell(at, left + i) ?? null; return v !== null && typeof v === 'object' ? v.p : v }))
-          continue
-        }
-        const p = await api.readResultPage(jobId, result, top + out.length, Math.min(bottom + 1, loadedRows) - at)
-        if (p.rows.length === 0) break
-        for (const loaded of p.rows) {
-          const r = top + out.length, row = edit ? loaded.map((v, c) => edit.value(r, c, v) ?? null) : loaded
-          const line: (string | null)[] = []
-          for (let c = left; c <= right; c++) {
-            const v = row[view[c]!] ?? null
-            // Never copy a shortened value.
-            line.push(v !== null && typeof v === 'object' ? (await api.readCell(jobId, result, r, view[c]!)).text : v)
-          }
-          out.push(line)
-        }
-      }
+      const out = await texts(range, true) // never copy a shortened value
       copy(tsv(out, header ? columns.slice(left, right + 1).map((c) => c.name) : null), out.length === 1 && left === right ? 'Isi sel' : 'Pilihan')
+    } catch (e) {
+      showError(e)
+    }
+  }
+
+  /** A single cell stands for the whole result: nobody sends one cell as a picture. */
+  const drawPicture = async () => {
+    const one = !sel || (sel.r0 === sel.r1 && sel.c0 === sel.c1)
+    const all = one ? { top: 0, bottom: rowCount - 1, left: 0, right: columns.length - 1 } : rangeOf(sel)
+    const { top, left } = all, bottom = Math.min(all.bottom, top + MAX_ROWS - 1), right = Math.min(all.right, left + MAX_COLS - 1)
+    try {
+      setPicture({
+        rows: await texts({ top, bottom, left, right }, false), picked: { rows: all.bottom - top + 1, cols: all.right - left + 1 },
+        columns: columns.slice(left, right + 1).map((c) => ({ name: c.name, right: c.kind === 'integer' || c.kind === 'decimal' || c.kind === 'float' })),
+      })
     } catch (e) {
       showError(e)
     }
@@ -224,6 +247,7 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
     { label: 'Salin dengan nama kolom', hint: 'Ctrl+Shift+C', run: () => void copySelection(true) },
     { label: 'Salin baris', run: () => { if (sel) { setSel({ ...sel, c0: 0, c1: columns.length - 1 }); setTimeout(() => box.current?.focus()) } toast('info', 'Seluruh baris terpilih. Tekan Ctrl+C buat menyalinnya.') } },
     ...(['csv', 'json', 'insert'] as const).map((f) => ({ label: `Salin sebagai ${{ csv: 'CSV', json: 'JSON', insert: 'perintah INSERT' }[f]}`, disabled: !sel || (f === 'insert' && !source), run: () => void copyAs(f) })),
+    { label: 'Salin buat WhatsApp…', run: () => void drawPicture() },
     null,
     { label: 'Lihat isi', hint: 'Enter', run: () => sel && setViewing({ row: sel.r1, col: sel.c1 }) },
     { label: 'Lihat baris', hint: 'Shift+Enter', disabled: !sel || sel.r1 >= loadedRows, run: () => sel && setRecord(sel.r1) },
@@ -313,6 +337,7 @@ export function Grid({ jobId, result, columns: all, rowCount: loadedRows, firstR
       </div>
       {viewing && <CellViewer jobId={jobId} result={result} row={viewing.row} col={view[viewing.col]!} column={columns[viewing.col]!} known={viewing.row >= loadedRows || (edit && cell(viewing.row, viewing.col) !== rowOf(viewing.row)?.[view[viewing.col]!]) ? cell(viewing.row, viewing.col) : undefined}
         onSave={edit && !edit.locked(view[viewing.col]!) && edit.state(viewing.row) !== 'deleted' ? (t) => edit.set(viewing.row, view[viewing.col]!, t, rowOf(viewing.row)) : undefined} onClose={() => { setViewing(null); box.current?.focus() }} />}
+      {picture && <PictureDialog {...picture} name={source?.ref?.name ?? ''} onClose={() => { setPicture(null); box.current?.focus() }} />}
       {record !== null && <RowViewer jobId={jobId} result={result} columns={all} first={record} count={loadedRows} base={firstRow} onClose={() => { setRecord(null); box.current?.focus() }} />}
     </>
   )

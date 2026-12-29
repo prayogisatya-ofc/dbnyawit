@@ -348,6 +348,17 @@ type ForeignKey struct {
 	OnDelete   string   `json:"onDelete"`
 }
 
+// Relation is a foreign key seen from outside: From.Columns point to
+// To.RefColumns.
+type Relation struct {
+	Name       string    `json:"name"`
+	From       ObjectRef `json:"from"`
+	Columns    []string  `json:"columns"`
+	To         ObjectRef `json:"to"`
+	RefColumns []string  `json:"refColumns"`
+	OnDelete   string    `json:"onDelete"`
+}
+
 // Rule is a check constraint or a trigger.
 type Rule struct {
 	Name     string `json:"name"`
@@ -419,6 +430,7 @@ const (
 	CodeConfirm      Code = "confirmation-required"
 	CodeConflict     Code = "conflict"
 	CodeKeyNotUnique Code = "key-not-unique" // the columns a user chose as row key match several rows
+	CodeGone         Code = "gone"           // kept in memory only, and dropped since
 	CodePassword     Code = "password-required"
 	CodeSSHPassword  Code = "ssh-password-required"
 	CodeHostKey      Code = "ssh-host-unknown"
@@ -436,7 +448,9 @@ type Error struct {
 	Line       int    `json:"line,omitempty"`  // 1-based line in the submitted text
 	Batch      int    `json:"batch,omitempty"` // 1-based statement/batch number
 	Hint       string `json:"hint,omitempty"`
-	cause      error
+	// Help says in plain words what a server error means, see adapter.Explain.
+	Help  string `json:"help,omitempty"`
+	cause error
 }
 
 func (e *Error) Error() string { return e.Message }

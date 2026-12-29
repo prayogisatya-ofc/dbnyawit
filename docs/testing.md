@@ -1,11 +1,11 @@
 # Testing
 
-| Layer | Command | Last result, 2026-12-28 |
+| Layer | Command | Last result, 2026-12-29 |
 | --- | --- | --- |
 | Go unit tests with the race detector | `go test -race ./internal/...` | Pass |
-| Integration on nine servers | `DBN_INTEGRATION=1 go test ./tests/integration` | Pass; also with `-race` before the last dependency update |
+| Integration on nine servers | `DBN_INTEGRATION=1 go test ./tests/integration` | Pass, with `-race` |
 | Frontend unit tests, types, lint | `npm test`, `npm run typecheck`, `npm run lint` in `frontend` | Pass |
-| Browser tests on MySQL 8.4 and SQL Server 2022 | `scripts/with-keyring.sh scripts/e2e.sh` | 68 of 68 |
+| Browser tests on MySQL 8.4 and SQL Server 2022 | `scripts/with-keyring.sh scripts/e2e.sh` | 70 of 70 |
 | Release binary on a virtual display | `scripts/with-keyring.sh tests/desktop/smoke.sh` | Pass |
 | Package on clean Ubuntu 22.04 and 24.04 | `tests/desktop/install.sh` in a container | Pass: install, start, close, remove |
 | Windows build under Wine 9 | See below | Unit tests, installer and uninstaller pass; the window needs WebView2 |
@@ -18,7 +18,7 @@ The browser tests drive the real backend through the Wails development server in
 
 ```sh
 docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/tests/desktop/install.sh:/t.sh:ro" \
-  ubuntu:22.04 bash /t.sh /dist/dbnyawit_1.0.0-rc.5_amd64.deb
+  ubuntu:22.04 bash /t.sh /dist/dbnyawit_1.0.0-rc.6_amd64.deb
 ```
 
 ## To do on real Windows

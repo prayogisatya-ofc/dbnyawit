@@ -203,6 +203,20 @@ func (a *Adapter) foreignKeys(ctx context.Context, db *sql.DB, d string, id int6
 	return rows.Err()
 }
 
+func (a *Adapter) Relations(ctx context.Context, db *sql.DB, database string) ([]domain.Relation, error) {
+	d, err := a.QuoteIdentifier(database)
+	if err != nil {
+		return nil, err
+	}
+	return adapter.Relations(ctx, db, fmt.Sprintf(`SELECT f.name, @p1, fs.name, fo.name, pc.name, @p1, ts.name, t.name, rc.name, REPLACE(f.delete_referential_action_desc, '_', ' ')
+		FROM %[1]s.sys.foreign_keys f JOIN %[1]s.sys.foreign_key_columns fc ON fc.constraint_object_id = f.object_id
+		JOIN %[1]s.sys.objects fo ON fo.object_id = f.parent_object_id JOIN %[1]s.sys.schemas fs ON fs.schema_id = fo.schema_id
+		JOIN %[1]s.sys.objects t ON t.object_id = f.referenced_object_id JOIN %[1]s.sys.schemas ts ON ts.schema_id = t.schema_id
+		JOIN %[1]s.sys.columns pc ON pc.object_id = fc.parent_object_id AND pc.column_id = fc.parent_column_id
+		JOIN %[1]s.sys.columns rc ON rc.object_id = fc.referenced_object_id AND rc.column_id = fc.referenced_column_id
+		ORDER BY fs.name, fo.name, f.name, fc.constraint_column_id`, d), database)
+}
+
 func (a *Adapter) Definition(ctx context.Context, db *sql.DB, ref domain.ObjectRef) (string, string, error) {
 	if ref.Kind == domain.ObjTable {
 		return a.tableDDL(ctx, db, ref)

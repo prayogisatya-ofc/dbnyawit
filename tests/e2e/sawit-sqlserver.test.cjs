@@ -1,0 +1,1 @@
+require('./sawit.cjs')('sqlserver')

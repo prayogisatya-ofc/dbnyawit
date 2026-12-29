@@ -46,7 +46,7 @@ test('saved password and opted-in tabs survive a restart without running anythin
   await h.page.getByRole('button', { name: 'Selesai' }).click()
   await h.stop()
   h = await launch({ dir: data })
-  await h.page.getByText('Buka tabel atau tulis query').waitFor()
+  await h.page.getByRole('group', { name: 'Kebun koneksi' }).waitFor()
   await h.stop()
 })
 

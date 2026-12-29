@@ -1,18 +1,17 @@
-import { ChevronLeft, ChevronRight, Filter as FilterIcon, KeyRound, MoreHorizontal, Plus, RefreshCw, Square, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Filter as FilterIcon, KeyRound, MoreHorizontal, Plus, RefreshCw, Square, Undo2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import { api, type Column, type DesignKind, type Filter, type FilterOp, type Structure } from '../../bindings/api'
-import { browse, cancelTable, copy, countRows, importInto, newSql, unlockWrites } from '../../app/actions'
+import { browse, cancelTable, copy, countRows, importInto, newSql, undoSave, unlockWrites } from '../../app/actions'
 import { connected, errorText, isBusy, isFinal, patchTab, set, tableKey, useApp, type Design, type TableTab } from '../../stores/app'
+import { Plain } from '../../components/Plain'
 import { showMenu, type MenuEntry } from '../../components/Menu'
 import { ask, CANCEL, showError, toast } from '../../stores/ui'
 import { ExportDialog } from '../results/ExportDialog'
 import { Grid, type GridEdit } from '../results/Grid'
 import { count, none, removeRows, revert, setCell, toChanges } from './edits'
 import { KeyDialog } from './KeyDialog'
+import { opsFor } from './ops'
 import { Elapsed } from '../sql-editor/SqlTabView'
-
-const OPS: [FilterOp, string][] = [['eq', 'sama dengan'], ['ne', 'tidak sama dengan'], ['contains', 'berisi'], ['lt', '<'], ['le', '≤'], ['gt', '>'], ['ge', '≥'], ['between', 'di antara'], ['null', 'NULL'], ['notnull', 'bukan NULL']]
-const opsFor = (c?: Column) => OPS.filter(([o]) => o !== 'contains' || c?.kind !== 'binary')
 
 function Filters({ tab, columns, onClose }: { tab: TableTab; columns: Column[]; onClose: () => void }) {
   const [list, setList] = useState<Filter[]>(() => (tab.request.filters.length ? tab.request.filters : [{ column: columns[0]?.name ?? '', op: 'eq', value: '', value2: '' }]))
@@ -124,7 +123,9 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
       })
       if (a.id !== 'go') return
       const n = await api.applyChanges(tab.profileId, req, p.token)
-      toast('info', `${n} perubahan tersimpan.`)
+      if (n.undo) set((s) => ({ undos: { ...s.undos, [keyId]: [...(s.undos[keyId] ?? []), n.undo].slice(-50) } }))
+      else set((s) => ({ undos: { ...s.undos, [keyId]: [] } })) // an earlier save must not be taken back past this one
+      toast('info', `${n.count} perubahan tersimpan.`, n.undo ? 'Salah simpan? Klik Urungkan di atas tabelnya.' : `Yang ini tidak bisa diurungkan: ${n.why}.`)
       setEdits(none())
       setSavedJob(jobId ?? '')
       patchTab(tabId, { pending: 0, count: null })
@@ -133,6 +134,18 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
       const x = e as { code?: string }
       if (x.code === 'key-not-unique') setChoosing({ then: [], problem: errorText(e as never) })
       else if (x.code === 'read-only') { if (await unlockWrites(tab.profileId)) toast('info', 'Kunci dibuka selama 15 menit. Silakan simpan lagi.') } else showError(e)
+    } finally {
+      setApplying(false)
+    }
+  }
+  const undoable = useApp((s) => s.undos[keyId]?.length ?? 0)
+  const undo = async () => {
+    setApplying(true)
+    try {
+      if (!(await undoSave(tab.profileId, keyId))) return
+      setSavedJob(jobId ?? '')
+      patchTab(tabId, { count: null })
+      browse(tabId)
     } finally {
       setApplying(false)
     }
@@ -150,6 +163,7 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
         <button className="tool" disabled={!shown || !r?.rowCount} onClick={() => setExporting(true)}>Export…</button>{tab.ref.kind === 'table' && <button className="tool" onClick={() => importInto(tab.profileId, tab.ref)}>Import…</button>}
         {canEdit && <button className="tool" disabled={!shown || frozen} onClick={() => setEdits((e) => ({ ...e, added: [...e.added, new Map()] }))}><Plus size={14} />Tambah baris</button>}
         {pending > 0 && <><button className="btn btn-primary" disabled={applying} onClick={() => void apply()}>Cek dan simpan ({pending})…</button><button className="btn" disabled={applying} onClick={() => setEdits(none())}>Buang</button></>}
+        {undoable > 0 && pending === 0 && <button className="tool" disabled={frozen || isBusy(job)} title={`Kembalikan isi sebelum simpanan terakhir di tabel ini. Masih bisa ${undoable} kali, sampai DBNyawit ditutup.`} onClick={() => void undo()}><Undo2 size={14} />Urungkan</button>}
         {isBusy(job) && <button className="tool" onClick={() => cancelTable(tab.id)}><Square size={12} />Stop</button>}
         <span className="flex-1" />
         {canEdit && !ownKey && <button className="tool max-w-60 min-w-0 shrink" disabled={applying} title={chosen.length ? `Baris dicari lewat: ${chosen.join(', ')}. Klik buat menggantinya.` : 'Tabel ini tidak punya primary key. Pilih kolom acuan supaya barisnya bisa diubah.'}
@@ -162,7 +176,7 @@ function Data({ tab, structure, active }: { tab: TableTab; structure: Structure 
       </div>
       {filtering && structure && <Filters key={JSON.stringify(request.filters)} tab={tab} columns={structure.columns} onClose={() => setFiltering(false)} />}
       <div className="flex-1 min-h-0 relative" aria-busy={frozen}>
-        {active && shown?.error && <div className="p-4"><p className="text-danger whitespace-pre-line select-text">{errorText(shown.error)}</p><button className="btn mt-3" onClick={() => browse(tab.id)}>Coba lagi</button></div>}
+        {active && shown?.error && <div className="p-4"><p className="text-danger whitespace-pre-line select-text">{errorText({ ...shown.error, help: undefined })}</p><Plain text={shown.error.help} /><button className="btn mt-3" onClick={() => browse(tab.id)}>Coba lagi</button></div>}
         {active && r && shown && !shown.error && (r.rowCount + edits.added.length > 0
           ? <Grid key={job!.id} jobId={job!.id} result={0} columns={r.columns} rowCount={r.rowCount} firstRow={start} sorts={request.sorts} onSort={sort} onSelection={setRows} edit={edit} layout={tab.id} source={{ profileId: tab.profileId, ref: tab.ref }} />
           : <p className="p-4 text-muted">{request.filters.length ? 'Tidak ada baris yang cocok dengan saringan.' : request.page ? 'Sudah tidak ada baris lagi.' : 'Tabel ini kosong.'}</p>)}

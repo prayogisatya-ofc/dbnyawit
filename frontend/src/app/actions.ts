@@ -549,6 +549,48 @@ export const copy = guard(async (text: string, what = '') => {
   if (what) toast('info', `${what} disalin`)
 })
 
+// ---- taking a save back ----
+
+/** Puts the values from before the last save of a table back. True when it happened. */
+export async function undoSave(profileId: string, key: string): Promise<boolean> {
+  const id = get().undos[key]?.at(-1)
+  if (!id) return false
+  const forget = () => set((s) => ({ undos: { ...s.undos, [key]: (s.undos[key] ?? []).filter((x) => x !== id) } }))
+  try {
+    if (!connected(get(), profileId) && !(await connect(profileId))) return false
+    const p = await api.reviewUndo(profileId, id)
+    const prod = get().profiles.find((x) => x.id === profileId)?.environment === 'production'
+    const a = await ask({
+      title: 'Urungkan simpanan terakhir?', severity: prod ? 'danger' : p.warnings.length ? 'warning' : undefined, list: p.warnings.length ? p.warnings : undefined,
+      body: `Isi sebelum simpanan terakhir dikembalikan. Kalau barisnya sudah diubah orang lain, tidak ada yang disentuh.\nTujuan: ${p.target}`, detail: p.sql.join(';\n') + ';',
+      choices: [CANCEL, { id: 'go', label: 'Urungkan', kind: prod ? 'danger' : 'primary' }],
+    })
+    if (a.id !== 'go') return false
+    const n = await api.applyUndo(profileId, id, p.token)
+    forget()
+    toast('info', `${n} perubahan diurungkan.`)
+    return true
+  } catch (e) {
+    const code = toError(e).code
+    if (code === 'gone' || code === 'unknown-outcome') forget()
+    if (code === 'read-only') { if (await unlockWrites(profileId)) toast('info', 'Kunci dibuka selama 15 menit. Silakan klik Urungkan lagi.') } else showError(e)
+    return code === 'unknown-outcome' // read the table again to see what is there
+  }
+}
+
+// ---- query builder ----
+
+/** Opens the query builder for the server and database in use. */
+export const composeQuery = guard(async () => {
+  const s = get(), t = activeTab(s)
+  const profileId = t?.profileId || (s.profiles.find((p) => connected(s, p.id)) ?? (s.profiles.length === 1 ? s.profiles[0] : undefined))?.id
+  if (!profileId) return toast('info', s.profiles.length ? 'Sambungkan dulu ke salah satu koneksi, baru rakit query.' : 'Tambah koneksi dulu, baru rakit query.')
+  if (!connected(get(), profileId) && !(await connect(profileId))) return
+  const info = get().conns[profileId]?.info
+  const at = t?.profileId !== profileId ? { database: '', schema: '' } : t.type === 'sql' ? { database: t.database, schema: '' } : t.ref
+  openTool({ kind: 'compose', profileId, database: at.database || info?.database || '', schema: at.schema || (info?.capabilities.schemas ? 'dbo' : '') })
+})
+
 // ---- quitting ----
 
 export async function requestQuit() {

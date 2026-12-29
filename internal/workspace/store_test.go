@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"dbnyawit/internal/domain"
 )
@@ -56,5 +57,42 @@ func TestStore(t *testing.T) {
 		if b, _ := os.ReadFile(f); bytes.Contains(b, []byte("very private")) {
 			t.Errorf("cleared history is still in %s", f)
 		}
+	}
+}
+
+func TestActivity(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.SaveProfile(domain.Profile{Name: "a", Engine: domain.MySQL, Host: "h", User: "u"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jakarta := time.FixedZone("WIB", 7*3600)
+	add := func(status string, at time.Time) {
+		t.Helper()
+		if err := s.AddHistory(History{ProfileID: p.ID, StartedAt: at.UTC().Format("2006-01-02T15:04:05.000Z07:00"), Status: status}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().In(jakarta) // entries older than 30 days are deleted
+	midnight := time.Date(now.Year(), now.Month(), now.Day()-3, 0, 0, 0, 0, jakarta)
+	add("completed", midnight.Add(-time.Millisecond))
+	add("completed", midnight)
+	add("failed", midnight.Add(time.Hour))
+	add("unknown-outcome", midnight.Add(23*time.Hour))
+	add("cancelled", midnight.Add(24*time.Hour))
+	add("completed", midnight.Add(-48*time.Hour)) // before the first day
+	var days []string
+	for i := -1; i < 2; i++ {
+		days = append(days, midnight.AddDate(0, 0, i).UTC().Format("2006-01-02T15:04:05.000Z"))
+	}
+	got, err := s.Activity(days)
+	if err != nil || len(got) != 3 || got[0].Count != 1 || got[1].Count != 3 || got[1].Failed != 2 || got[2].Count != 1 || got[2].Failed != 0 || got[1].Start != days[1] {
+		t.Errorf("%+v %v", got, err)
+	}
+	if _, err := s.Activity([]string{"kemarin"}); err == nil {
+		t.Error("a wrong day was accepted")
 	}
 }

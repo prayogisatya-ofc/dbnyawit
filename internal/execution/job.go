@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"dbnyawit/internal/adapter"
 	"dbnyawit/internal/domain"
 )
 
@@ -43,7 +44,8 @@ type Message struct {
 	Text     string `json:"text"`
 	Code     int    `json:"code,omitempty"`
 	Line     int    `json:"line,omitempty"`
-	Unit     int    `json:"unit"` // 1-based
+	Unit     int    `json:"unit"`           // 1-based
+	Help     string `json:"help,omitempty"` // what a server error means
 }
 
 type Result struct {
@@ -97,6 +99,7 @@ type Snapshot struct {
 
 type Job struct {
 	reader    string // the text, when the whole script is one reading statement
+	dialect   domain.Dialect
 	mu        sync.Mutex
 	snap      Snapshot
 	results   []*Result
@@ -206,7 +209,11 @@ func (j *Job) Message(severity, text string, code, line int) {
 	if line > 0 {
 		line += j.lineBase
 	}
-	j.addMessage(Message{Severity: severity, Text: text, Code: code, Line: line})
+	m := Message{Severity: severity, Text: text, Code: code, Line: line}
+	if severity == "error" {
+		m.Help = adapter.Explain(j.dialect, code)
+	}
+	j.addMessage(m)
 }
 
 func (j *Job) addMessage(m Message) {

@@ -112,8 +112,19 @@ func (r *rig) val(tab, sql string) string {
 }
 
 func each(t *testing.T, change func(*domain.Profile), f func(*testing.T, *rig)) {
+	t.Helper()
+	on(t, Primary(), change, f)
+}
+
+// every runs on all nine servers, for SQL that may differ between versions.
+func every(t *testing.T, f func(*testing.T, *rig)) {
+	t.Helper()
+	on(t, Servers(), nil, f)
+}
+
+func on(t *testing.T, servers []Server, change func(*domain.Profile), f func(*testing.T, *rig)) {
 	Need(t)
-	for _, s := range Primary() {
+	for _, s := range servers {
 		t.Run(s.Key, func(t *testing.T) { t.Parallel(); f(t, newRig(t, s, change)) })
 	}
 }

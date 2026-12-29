@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -50,6 +51,17 @@ type Request struct {
 	// for a table without a key of its own, and nothing proves it unique, so
 	// every row is counted before it is changed.
 	Key []string `json:"key"`
+	// restore marks the undoing of a save. Only then may an insert name the
+	// number of the row itself. The interface cannot set it.
+	restore bool
+}
+
+// Applied is the outcome of a save. Undo is nil when it cannot be taken back,
+// and Why says the reason.
+type Applied struct {
+	Count int
+	Undo  *Undo
+	Why   string
 }
 
 type Preview struct {
@@ -181,7 +193,7 @@ func chosenKey(a adapter.Adapter, st *domain.Structure, names []string) ([]strin
 	return names, nil
 }
 
-func build(a adapter.Adapter, st *domain.Structure, ch Change, chosen []string) (statement, error) {
+func build(a adapter.Adapter, st *domain.Structure, ch Change, chosen []string, restore bool) (statement, error) {
 	var out statement
 	bad := func(f string, x ...any) (statement, error) {
 		return out, domain.NewError(domain.CodeValidation, f, x...)
@@ -204,7 +216,7 @@ func build(a adapter.Adapter, st *domain.Structure, ch Change, chosen []string) 
 		if !ok {
 			return bad("Kolom %q sudah tidak ada. Refresh dulu tabelnya", v.Column)
 		}
-		if why := c.Lock(); why != "" {
+		if why := c.Lock(); why != "" && !(restore && c.Identity && !c.Computed) && !(restore && v.Text == nil) {
 			return bad("Kolom %s %s", c.Name, why)
 		}
 		if v.Text == nil && !c.Nullable {
@@ -255,6 +267,10 @@ func build(a adapter.Adapter, st *domain.Structure, ch Change, chosen []string) 
 		}
 		head := "INSERT INTO " + table + " (" + strings.Join(names, ", ") + ") VALUES ("
 		out.sql, out.args, out.show = head+strings.Join(exprs, ", ")+")", b.args, head+strings.Join(shown, ", ")+")"
+		if b.ms && slices.ContainsFunc(st.Columns, func(c domain.Column) bool { _, named := set[c.Name]; return named && c.Identity }) {
+			on, off := "SET IDENTITY_INSERT "+table+" ON; ", "; SET IDENTITY_INSERT "+table+" OFF"
+			out.sql, out.show = on+out.sql+off, on+out.show+off
+		}
 	case Update, Delete:
 		also := func(string) bool { return true }
 		if ch.Kind == Update {
@@ -346,7 +362,7 @@ func plan(c *connection.Conn, st *domain.Structure, r Request) ([]statement, err
 	}
 	out := make([]statement, len(r.Changes))
 	for i, ch := range r.Changes {
-		s, err := build(c.Adapter, st, ch, chosen)
+		s, err := build(c.Adapter, st, ch, chosen, r.restore)
 		if err != nil {
 			return nil, err
 		}
@@ -357,7 +373,7 @@ func plan(c *connection.Conn, st *domain.Structure, r Request) ([]statement, err
 
 func token(c *connection.Conn, r Request) string {
 	b, _ := json.Marshal(r)
-	h := sha256.Sum256(append([]byte(c.Profile.ID+"\x00"), b...))
+	h := sha256.Sum256(append([]byte(fmt.Sprintf("%s\x00%t\x00", c.Profile.ID, r.restore)), b...))
 	return hex.EncodeToString(h[:16])
 }
 
@@ -397,13 +413,13 @@ func Review(ctx context.Context, c *connection.Conn, st *domain.Structure, r Req
 
 // Apply runs all changes in one transaction. On any problem nothing is kept,
 // except on storage engines without transactions, which the error says.
-func Apply(ctx context.Context, c *connection.Conn, st *domain.Structure, r Request, tok string) (int, error) {
+func Apply(ctx context.Context, c *connection.Conn, st *domain.Structure, r Request, tok string) (Applied, error) {
 	ss, err := plan(c, st, r)
 	if err != nil {
-		return 0, err
+		return Applied{}, err
 	}
 	if tok != token(c, r) {
-		return 0, domain.NewError(domain.CodeConfirm, "Perubahannya beda dari yang tadi dicek. Cek lagi dulu")
+		return Applied{}, domain.NewError(domain.CodeConfirm, "Perubahannya beda dari yang tadi dicek. Cek lagi dulu")
 	}
 	atomic, engine := Transactional(ctx, c, st.Ref)
 	limit := time.Duration(c.Profile.QueryTimeout) * time.Second
@@ -414,7 +430,7 @@ func Apply(ctx context.Context, c *connection.Conn, st *domain.Structure, r Requ
 	defer cancel()
 	conn, err := c.DB.Conn(ctx)
 	if err != nil {
-		return 0, c.Adapter.MapError(err)
+		return Applied{}, c.Adapter.MapError(err)
 	}
 	defer connection.Discard(conn) // the session settings below must not leak into the pool
 	setup := "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',STRICT_ALL_TABLES')"
@@ -422,13 +438,13 @@ func Apply(ctx context.Context, c *connection.Conn, st *domain.Structure, r Requ
 		setup = "SET XACT_ABORT ON"
 	}
 	if _, err := conn.ExecContext(ctx, setup); err != nil {
-		return 0, c.Adapter.MapError(err)
+		return Applied{}, c.Adapter.MapError(err)
 	}
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, c.Adapter.MapError(err)
+		return Applied{}, c.Adapter.MapError(err)
 	}
-	fail := func(i int, e *domain.Error) (int, error) {
+	fail := func(i int, e *domain.Error) (Applied, error) {
 		rolled := tx.Rollback()
 		x := *e
 		x.Message = fmt.Sprintf("Perubahan %d dari %d: %s", i+1, len(ss), e.Message)
@@ -440,8 +456,19 @@ func Apply(ctx context.Context, c *connection.Conn, st *domain.Structure, r Requ
 		default:
 			x.Hint = strings.TrimSpace("Tidak ada perubahan yang disimpan. " + x.Hint)
 		}
-		return 0, &x
+		return Applied{}, &x
 	}
+	chosen, _ := chosenKey(c.Adapter, st, r.Key) // plan checked it
+	// Noting the old values may take a quarter of the time a save has.
+	rec, err := newRecorder(c.Adapter, st, chosen, time.Now().Add(limit/4))
+	if err != nil {
+		_ = tx.Rollback()
+		return Applied{}, err
+	}
+	if r.restore {
+		rec.stop("ini sudah pengurungan")
+	}
+	numbered := slices.ContainsFunc(st.Columns, func(c domain.Column) bool { return c.Identity })
 	for i, s := range ss {
 		if s.check != "" {
 			var n, same int64
@@ -463,16 +490,31 @@ func Apply(ctx context.Context, c *connection.Conn, st *domain.Structure, r Requ
 				return fail(i, domain.NewError(domain.CodeConflict, "%s", msg))
 			}
 		}
-		if _, err := tx.ExecContext(ctx, s.sql, s.args...); err != nil {
+		// An error while noting may have ended the transaction, so it fails the save.
+		old, err := rec.before(ctx, tx, r.Changes[i])
+		if err != nil {
+			return fail(i, c.Adapter.MapError(err))
+		}
+		var id string
+		if r.Changes[i].Kind == Insert {
+			id, err = insert(ctx, tx, s, rec.ms(), numbered && rec.why == "")
+		} else {
+			_, err = tx.ExecContext(ctx, s.sql, s.args...)
+		}
+		if err != nil {
+			return fail(i, c.Adapter.MapError(err))
+		}
+		if err := rec.after(ctx, tx, r.Changes[i], old, id); err != nil {
 			return fail(i, c.Adapter.MapError(err))
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		e := c.Adapter.MapError(err)
 		if e.Code == domain.CodeSQL {
-			return 0, e
+			return Applied{}, e
 		}
-		return 0, &domain.Error{Code: domain.CodeUnknown, Message: "Koneksi terputus waktu commit. Perubahannya bisa jadi tersimpan, bisa jadi tidak.", Hint: "Refresh tabelnya buat lihat kondisi terbaru sebelum coba lagi."}
+		return Applied{}, &domain.Error{Code: domain.CodeUnknown, Message: "Koneksi terputus waktu commit. Perubahannya bisa jadi tersimpan, bisa jadi tidak.", Hint: "Refresh tabelnya buat lihat kondisi terbaru sebelum coba lagi."}
 	}
-	return len(ss), nil
+	undo, why := rec.result(r)
+	return Applied{len(ss), undo, why}, nil
 }

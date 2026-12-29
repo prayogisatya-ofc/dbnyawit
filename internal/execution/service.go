@@ -242,7 +242,7 @@ func (s *Service) newJob(kind, tabID string, c *connection.Conn, database string
 	if maxRows <= 0 {
 		maxRows = 1000
 	}
-	j := &Job{emit: s.Emit, maxRows: min(maxRows, 100000), done: make(chan struct{}), started: time.Now(), unit: 1}
+	j := &Job{emit: s.Emit, maxRows: min(maxRows, 100000), done: make(chan struct{}), started: time.Now(), unit: 1, dialect: c.Profile.Engine.Dialect()}
 	j.snap = Snapshot{Kind: kind, TabID: tabID, ProfileID: c.Profile.ID, Database: database, State: Queued,
 		StartedAt: domain.NowUTC(), Units: units, Messages: []Message{}}
 	s.mu.Lock()
@@ -511,7 +511,7 @@ loop:
 			if fatal || state != Failed || !r.Continue {
 				break loop
 			}
-			j.addMessage(Message{Severity: "error", Text: e.Message, Code: e.EngineCode, Line: e.Line})
+			j.addMessage(Message{Severity: "error", Text: e.Message, Code: e.EngineCode, Line: e.Line, Help: e.Help})
 			_ = rep
 		}
 		j.mu.Lock()

@@ -22,7 +22,7 @@ export function Modal({ title, onClose, children, footer, width = 520, z = 40 }:
     return () => before?.focus?.()
   }, [])
   return (
-    <div className="fixed inset-0 grid place-items-center p-6 bg-black/40" style={{ zIndex: z }}>
+    <div className="fixed inset-0 grid grid-cols-[minmax(0,1fr)] place-items-center p-6 bg-black/40" style={{ zIndex: z }}>
       <div ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
         className="flex flex-col max-h-full bg-panel border border-line rounded-md outline-none" style={{ width, maxWidth: '100%' }}
         onKeyDown={(e) => { trap(e); if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>

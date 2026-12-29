@@ -99,6 +99,7 @@ func (a *Adapter) MapError(err error) *domain.Error {
 		}
 		e := domain.WrapError(code, err, "%s", me.Message)
 		e.EngineCode, e.SQLState = int(me.Number), strings.Trim(string(me.SQLState[:]), "\x00")
+		e.Help = adapter.Explain(domain.DialectMySQL, e.EngineCode)
 		return e
 	}
 	switch {

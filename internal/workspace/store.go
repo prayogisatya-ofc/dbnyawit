@@ -293,6 +293,38 @@ func (s *Store) History(limit int) ([]History, error) {
 	return out, rows.Err()
 }
 
+// Day counts the statements from Start until the next day of the list.
+type Day struct {
+	Start  string `json:"start"`
+	Count  int    `json:"count"`
+	Failed int    `json:"failed"`
+}
+
+// Activity counts history per day. days holds RFC 3339 times, oldest first; the
+// last day has no end.
+func (s *Store) Activity(days []string) ([]Day, error) {
+	const layout = "2006-01-02T15:04:05.000Z07:00" // as AddHistory's caller writes it
+	if len(days) > 31 {
+		days = days[len(days)-31:]
+	}
+	out := make([]Day, len(days))
+	at := make([]string, len(days)+1)
+	at[len(days)] = "9999"
+	for i, d := range days {
+		t, err := time.Parse(time.RFC3339, d)
+		if err != nil {
+			return nil, err
+		}
+		at[i], out[i].Start = t.UTC().Format(layout), d
+	}
+	for i := range out {
+		if err := s.db.QueryRow("SELECT COUNT(*), COALESCE(SUM(status IN ('failed', 'unknown-outcome')), 0) FROM query_history WHERE started_at >= ? AND started_at < ?", at[i], at[i+1]).Scan(&out[i].Count, &out[i].Failed); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) ClearHistory() error {
 	if _, err := s.db.Exec("DELETE FROM query_history"); err != nil {
 		return err

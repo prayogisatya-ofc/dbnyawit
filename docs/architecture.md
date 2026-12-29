@@ -12,7 +12,7 @@ internal/app     facade, confirmations, dialogs
         +-- connection   pools, TLS, write protection   -- sshtunnel, credentials
         +-- execution    jobs, pinned sessions, result memory
         +-- metadata     cached catalog
-        +-- tabledata, rowedit, designer   generated SQL
+        +-- tabledata, rowedit, designer, compose   generated SQL
         +-- transfer     export, import, script files
         +-- admin        sessions, plans, object search
         +-- workspace, sqlfile, logging    local files

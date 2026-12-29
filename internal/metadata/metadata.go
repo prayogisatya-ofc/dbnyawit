@@ -111,6 +111,13 @@ func (s *Service) Structure(ctx context.Context, profileID string, ref domain.Ob
 	return v, nil
 }
 
+// Relations lists the foreign keys that start or end in a database.
+func (s *Service) Relations(ctx context.Context, profileID, db string, refresh bool) (Listing[domain.Relation], error) {
+	return listing(load(ctx, s, profileID, key(profileID, "db", db, "relations"), refresh, func(ctx context.Context, c *connection.Conn) ([]domain.Relation, error) {
+		return c.Adapter.Relations(ctx, c.DB, db)
+	}))
+}
+
 type Definition struct {
 	DDL  string `json:"ddl"`
 	Note string `json:"note"`

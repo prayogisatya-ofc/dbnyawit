@@ -18,6 +18,7 @@ export interface Profile {
 export interface Typed { password: string | null; ssh: string | null }
 export interface AppError {
   code: string; message: string; engineCode?: number; sqlState?: string; line?: number; batch?: number; hint?: string
+  help?: string // what a server error means, in plain words
 }
 export interface ServerInfo {
   engine: Engine; version: string; product: string; user: string; database: string; encrypted: boolean; cipher: string
@@ -45,7 +46,7 @@ export interface Structure { ref: ObjectRef; columns: Column[]; indexes: Index[]
 export type Cell = null | string | { p: string; n: number }
 export interface ResultColumn { name: string; type: string; kind: Kind }
 export interface ResultInfo { columns: ResultColumn[]; rowCount: number; truncated: string; unit: number; rerun: boolean }
-export interface Message { severity: 'info' | 'warning' | 'error'; text: string; code?: number; line?: number; unit: number }
+export interface Message { severity: 'info' | 'warning' | 'error'; text: string; code?: number; line?: number; unit: number; help?: string }
 export type JobState = 'queued' | 'running' | 'streaming' | 'cancel-requested' | 'completed' | 'failed' | 'cancelled' | 'unknown-outcome'
 export interface SessionInfo {
   tabId: string; profileId: string; database: string; sessionId: string; tx: 'none' | 'active' | 'unknown'; autoCommit: boolean; open: boolean
@@ -76,6 +77,19 @@ export interface EditValue { column: string; text: string | null }
 export interface Change { kind: 'insert' | 'update' | 'delete'; original: EditValue[]; set: EditValue[] }
 export interface EditRequest { ref: ObjectRef; changes: Change[]; key: string[] } // key: chosen by the user for a table without its own
 export interface EditPreview { token: string; target: string; sql: string[]; warnings: string[] }
+/** Outcome of a save. undo is empty when it cannot be taken back; why says the reason. */
+export interface Applied { count: number; undo: string; why: string }
+/** A foreign key: from.columns point to to.refColumns. */
+export interface Relation { name: string; from: ObjectRef; columns: string[]; to: ObjectRef; refColumns: string[]; onDelete: string }
+export interface Pair { left: string; right: string }
+export type Agg = '' | 'count' | 'sum' | 'avg' | 'min' | 'max'
+export interface SpecTable { ref: ObjectRef; left: number; on: Pair[]; keep: boolean }
+export interface Pick { table: number; column: string; agg: Agg }
+/** What the query builder writes a SELECT from; positions refer to tables and picks. */
+export interface Spec {
+  database: string; tables: SpecTable[]; picks: Pick[]; filters: (Filter & { table: number })[]; sort: number; desc: boolean; limit: number
+}
+export interface Day { start: string; count: number; failed: number }
 export interface ExportOptions { format: 'csv' | 'json' | 'xlsx' | 'sql'; delimiter: string; header: boolean; null: string; bom: boolean; raw: boolean; structure: boolean; data: boolean }
 export interface Problem { line: number; text: string }
 export interface Scan { token: string; units: number; writes: number; unknown: number; reasons: Problem[]; danger: number; encoding: string }
@@ -158,6 +172,7 @@ export const api = {
   explain: (id: string, db: string, sql: string, cursor: number) => call<InfoTable>('Explain', id, db, sql, cursor),
   diagram: (id: string, db: string, schema: string, tables: string[]) => call<Structure[]>('Diagram', id, db, schema, tables),
   saveDiagram: (name: string, svg: string) => call<string>('SaveDiagram', name, svg),
+  savePicture: (name: string, png: string) => call<string>('SavePicture', name, png),
   savedQueries: () => call<SavedQuery[]>('SavedQueries'),
   saveQuery: (q: SavedQuery) => call<SavedQuery>('SaveQuery', q),
   deleteQuery: (id: string) => call<void>('DeleteQuery', id),
@@ -189,7 +204,13 @@ export const api = {
   countRows: (tab: string, profileId: string, r: BrowseRequest) => call<Job>('CountRows', tab, profileId, r),
   generateDdl: (profileId: string, ref: ObjectRef, op: DesignOp) => call<string[]>('GenerateDDL', profileId, ref, op),
   reviewChanges: (profileId: string, r: EditRequest) => call<EditPreview>('ReviewChanges', profileId, r),
-  applyChanges: (profileId: string, r: EditRequest, token: string) => call<number>('ApplyChanges', profileId, r, token),
+  applyChanges: (profileId: string, r: EditRequest, token: string) => call<Applied>('ApplyChanges', profileId, r, token),
+  reviewUndo: (profileId: string, id: string) => call<EditPreview>('ReviewUndo', profileId, id),
+  applyUndo: (profileId: string, id: string, token: string) => call<number>('ApplyUndo', profileId, id, token),
+  relations: (id: string, db: string, refresh: boolean) => call<Listing<Relation>>('Relations', id, db, refresh),
+  compose: (id: string, s: Spec) => call<{ sql: string; notes: string[] }>('Compose', id, s),
+  guessJoin: (id: string, left: ObjectRef, right: ObjectRef) => call<Pair[]>('GuessJoin', id, left, right),
+  joinOptions: (id: string, db: string, used: { schema: string; name: string; alias: string }[]) => call<{ label: string; text: string; detail: string }[]>('JoinOptions', id, db, used),
   exportResult: (r: { jobId: string; result: number; rows: number[] | null; name: string; csv: ExportOptions }) =>
     call<Transfer | null>('ExportResult', r),
   exportQuery: (id: string, db: string, r: { jobId: string; result: number; rows: null; name: string; csv: ExportOptions }) => call<Transfer | null>('ExportQuery', id, db, r),
@@ -209,6 +230,7 @@ export const api = {
   updateSettings: (s: Settings) => call<Settings>('UpdateSettings', s),
   resetSettings: () => call<Settings>('ResetSettings'),
   history: (limit: number) => call<HistoryEntry[]>('History', limit),
+  activity: (days: string[]) => call<Day[]>('Activity', days),
   clearHistory: () => call<void>('ClearHistory'),
   saveTabs: (tabs: string[]) => call<void>('SaveTabs', tabs),
   quit: () => call<void>('Quit'),
@@ -221,4 +243,9 @@ export function on<T>(event: 'connection' | 'job' | 'metadata' | 'transfer' | 'h
 export async function copyText(text: string): Promise<void> {
   if (window.runtime) await window.runtime.ClipboardSetText(text)
   else await navigator.clipboard.writeText(text)
+}
+
+/** Puts a picture on the clipboard. Call it straight from a click: the webview allows it only then. */
+export async function copyPicture(png: Blob): Promise<void> {
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
 }

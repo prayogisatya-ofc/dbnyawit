@@ -198,6 +198,14 @@ func (a *Adapter) foreignKeys(ctx context.Context, db *sql.DB, st *domain.Struct
 	return rows.Err()
 }
 
+func (a *Adapter) Relations(ctx context.Context, db *sql.DB, database string) ([]domain.Relation, error) {
+	return adapter.Relations(ctx, db, `SELECT k.CONSTRAINT_NAME, k.TABLE_SCHEMA, '', k.TABLE_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_SCHEMA, '', k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME, r.DELETE_RULE
+		FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.REFERENTIAL_CONSTRAINTS r
+		  ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND r.TABLE_NAME = k.TABLE_NAME
+		WHERE k.REFERENCED_TABLE_NAME IS NOT NULL AND (k.TABLE_SCHEMA = ? OR k.REFERENCED_TABLE_SCHEMA = ?)
+		ORDER BY k.TABLE_SCHEMA, k.TABLE_NAME, k.CONSTRAINT_NAME, k.ORDINAL_POSITION`, database, database)
+}
+
 func (a *Adapter) Definition(ctx context.Context, db *sql.DB, ref domain.ObjectRef) (string, string, error) {
 	q, err := a.QuoteRef(ref)
 	if err != nil {

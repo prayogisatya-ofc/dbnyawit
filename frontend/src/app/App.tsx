@@ -7,6 +7,7 @@ import { DialogHost, Toasts } from '../components/Overlay'
 import { Boundary } from '../components/Boundary'
 import { MenuHost, showMenu, type MenuEntry } from '../components/Menu'
 import { Splitter } from '../components/Splitter'
+import { Dashboard } from '../features/dashboard/Dashboard'
 import { DesignDialog } from '../features/table-designer/DesignDialog'
 import { Tools } from '../features/Tools'
 import { progress, report } from '../features/transfer/outcome'
@@ -18,7 +19,7 @@ import { Elapsed, SqlTabView } from '../features/sql-editor/SqlTabView'
 import { TableTabView } from '../features/table-viewer/TableTabView'
 import { activeTab, applyJob, envLabel, get, isBusy, isFinal, set, useApp, type Tab } from '../stores/app'
 import { openTool, showError } from '../stores/ui'
-import { cancelRun, changeSettings, checkExternalChange, checkUpdate, closeTab, lockWrites, mayCheck, newSql, explain, exportProfiles, importProfiles, keepQuery, openFile, openRecent, persistTabs, renameTab, requestQuit, restoreTabs, run, runFile, save, unlockWrites } from './actions'
+import { cancelRun, changeSettings, checkExternalChange, checkUpdate, closeTab, composeQuery, lockWrites, mayCheck, newSql, explain, exportProfiles, importProfiles, keepQuery, openFile, openRecent, persistTabs, renameTab, requestQuit, restoreTabs, run, runFile, save, unlockWrites } from './actions'
 import { handleKey, keysOf, openPanel } from './shortcuts'
 
 let started = false
@@ -75,7 +76,7 @@ function MenuBar() {
       <button className="tool" aria-haspopup="menu" onClick={(e) => at(e, [
         { label: 'Jalankan', hint: keysOf('run'), disabled: !sql, why: 'Belum ada tab SQL yang aktif', run: () => void run(tab!.id, false) }, { label: 'Jalankan skrip', hint: keysOf('run-script'), disabled: !sql, why: 'Belum ada tab SQL yang aktif', run: () => void run(tab!.id, true) },
         { label: 'Stop', hint: keysOf('stop'), disabled: !sql || !isBusy(tab.job), why: 'Lagi tidak ada yang jalan', run: () => cancelRun(tab!.id) },
-        { label: 'Lihat perkiraan plan', hint: keysOf('plan'), disabled: !sql, why: 'Belum ada tab SQL yang aktif', run: () => explain(tab!.id) }, null, { label: 'Simpan query…', disabled: !sql, why: 'Belum ada tab SQL yang aktif', run: () => keepQuery(tab!.id) },
+        { label: 'Lihat perkiraan plan', hint: keysOf('plan'), disabled: !sql, why: 'Belum ada tab SQL yang aktif', run: () => explain(tab!.id) }, { label: 'Rakit query…', run: () => composeQuery() }, null, { label: 'Simpan query…', disabled: !sql, why: 'Belum ada tab SQL yang aktif', run: () => keepQuery(tab!.id) },
         { label: 'Query tersimpan…', run: () => openTool({ kind: 'saved' }) }, { label: 'Riwayat query…', run: () => openPanel('history') }])}>Query</button>
       <button className="tool" aria-haspopup="menu" onClick={(e) => at(e, [
         { label: 'Semua perintah…', hint: keysOf('commands'), run: () => openTool({ kind: 'palette' }) }, null,
@@ -164,18 +165,6 @@ function StatusBar() {
   )
 }
 
-function Welcome() {
-  const none = useApp((s) => s.profiles.length === 0)
-  return (
-    <div className="h-full grid place-items-center"><div className="flex flex-col items-center gap-4 text-center">
-      <Logo size={96} />
-      <h1 className="text-lg font-semibold">{none ? 'Yuk, tambah koneksi dulu' : 'Buka tabel atau tulis query'}</h1>
-      <p className="text-muted max-w-sm">{none ? 'DBNyawit bisa dipakai untuk MySQL, MariaDB, dan SQL Server. File SQL juga bisa kamu edit tanpa koneksi.' : 'Klik dua kali koneksi di panel kiri buat nyambung, lalu buka tabelnya.'}</p>
-      <div className="flex gap-2">{none && <button className="btn btn-primary" onClick={() => set({ editing: {} })}>Koneksi baru</button>}<button className="btn" onClick={() => void newSql()}>Tab SQL baru</button><button className="btn" onClick={() => openFile()}>Buka file SQL</button></div>
-    </div></div>
-  )
-}
-
 export function App() {
   const ready = useApp((s) => s.ready)
   const [failed, setFailed] = useState('')
@@ -210,7 +199,7 @@ export function App() {
         <main className="flex flex-col flex-1 min-w-0 bg-panel">
           {tabs.length > 0 && <TabBar />}
           <ContextBar />
-          <div className="flex-1 min-h-0">{tabs.length === 0 ? <Welcome /> : tabs.map((t) => <Boundary key={t.id} name={t.title}>{t.type === 'sql' ? <SqlTabView tab={t} active={t.id === active} /> : <TableTabView tab={t} active={t.id === active} />}</Boundary>)}</div>
+          <div className="flex-1 min-h-0">{tabs.length === 0 ? <Dashboard /> : tabs.map((t) => <Boundary key={t.id} name={t.title}>{t.type === 'sql' ? <SqlTabView tab={t} active={t.id === active} /> : <TableTabView tab={t} active={t.id === active} />}</Boundary>)}</div>
         </main>
       </div>
       <StatusBar />
