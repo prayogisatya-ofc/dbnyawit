@@ -21,6 +21,7 @@ test('the update check offers a newer release and opens its page', { timeout: 60
   await check()
   const d = page.getByRole('dialog', { name: 'DBNyawit 1.2.3 sudah tersedia' })
   await d.getByText('<img src=x onerror=alert(1)>').waitFor() // shown as text
+  assert.equal(await page.getByText('Mengecek pembaruan…').count(), 0)
   await h.shot('update')
   await d.getByRole('button', { name: 'Nanti' }).click()
   assert.equal(fs.existsSync(opened), false)

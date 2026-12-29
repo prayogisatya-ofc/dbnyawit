@@ -47,10 +47,11 @@ export function ask(d: Dialog): Promise<Answer> {
 export const CANCEL: Choice = { id: 'cancel', label: 'Batal' }
 
 let seq = 0
-export function toast(severity: Toast['severity'], text: string, hint?: string) {
+export function toast(severity: Toast['severity'], text: string, hint?: string): number {
   const id = ++seq
   useUi.setState((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text || t.hint !== hint).slice(-3), { id, severity, text, hint }] }))
   if (severity !== 'error') setTimeout(() => dismiss(id), 6000)
+  return id
 }
 export function dismiss(id: number) {
   useUi.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }))

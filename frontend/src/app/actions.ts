@@ -1,6 +1,6 @@
 import { api, copyText, toError, type AppError, type BrowseRequest, type Mark, type ObjectRef, type Profile, type Settings, type SqlFile, type Typed } from '../bindings/api'
 import { activeTab, adoptJob, connected, get, isBusy, patchTab, set, type SqlTab, type Tab, type TableTab } from '../stores/app'
-import { ask, CANCEL, openTool, showError, toast } from '../stores/ui'
+import { ask, CANCEL, dismiss, openTool, showError, toast } from '../stores/ui'
 import { editorOf, markSaved } from './editors'
 
 let seq = 0
@@ -601,8 +601,8 @@ export const cancelTransfer = guard((id: string) => api.cancelTransfer(id))
 
 /** Asks GitHub for a newer release. Runs only when the user asks. */
 export const checkUpdate = guard(async () => {
-  toast('info', 'Mengecek pembaruan…')
-  const u = await api.checkUpdate()
+  const busy = toast('info', 'Mengecek pembaruan…')
+  const u = await api.checkUpdate().finally(() => dismiss(busy))
   if (!u.newer) return toast('info', `DBNyawit ${u.current} sudah versi terbaru.`)
   const a = await ask({
     title: `DBNyawit ${u.latest} sudah tersedia`,
